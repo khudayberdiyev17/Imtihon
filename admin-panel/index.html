@@ -39,6 +39,7 @@
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9px; }
     </style>
 <link rel="stylesheet" href="export.css">
+<link rel="stylesheet" href="admin-clean.css">
 </head>
 <body class="bg-slate-100 min-h-screen font-sans text-slate-800">
 
@@ -125,7 +126,7 @@
     <!-- Mobile top bar -->
     <div class="lg:hidden fixed top-0 left-0 right-0 h-14 bg-white border-b border-slate-200 flex items-center px-4 z-50">
         <button onclick="toggleSidebar()" class="text-slate-600 mr-3"><i class="fas fa-bars text-lg"></i></button>
-        <span class="font-bold text-slate-800">Exam Admin</span>
+        <span class="font-bold text-slate-800">Imtihon</span>
     </div>
 
     <!-- Sidebar overlay (mobile) -->
@@ -142,7 +143,7 @@
                 <i class="fas fa-graduation-cap text-white text-base"></i>
             </div>
             <div>
-                <p class="font-bold text-slate-800 text-sm leading-none">Exam Admin</p>
+                <p class="font-bold text-slate-800 text-sm leading-none">Imtihon</p>
                 <p class="text-xs text-slate-500 mt-0.5">Boshqaruv paneli</p>
             </div>
         </div>
@@ -187,27 +188,15 @@
             </a>
         </nav>
 
-        <!-- Bottom: user + logout -->
-        <div class="absolute bottom-0 left-0 right-0 p-4 border-t border-slate-100">
-            <div class="flex items-center gap-2 mb-3">
-                <div class="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center flex-shrink-0">
-                    <i class="fas fa-user text-white text-xs"></i>
-                </div>
-                <div class="min-w-0">
-                    <p id="sidebarAdminName" class="text-xs font-semibold text-slate-700 truncate">Admin</p>
-                    <p class="text-xs text-slate-400">Administrator</p>
-                </div>
+        <div class="admin-profile-area">
+            <button type="button" id="admin-profile-toggle" aria-expanded="false" aria-controls="admin-profile-menu">
+                <span class="admin-avatar"><i class="fas fa-user" aria-hidden="true"></i></span>
+                <span id="sidebarAdminName">Admin</span><i class="fas fa-chevron-up profile-chevron" aria-hidden="true"></i>
+            </button>
+            <div id="admin-profile-menu" hidden>
+                <button type="button" onclick="closeAdminProfile();openProfileModal()"><i class="fas fa-key" aria-hidden="true"></i>Parolni o‘zgartirish</button>
+                <button type="button" onclick="closeAdminProfile();logout()" class="profile-logout"><i class="fas fa-sign-out-alt" aria-hidden="true"></i>Chiqish</button>
             </div>
-            <button onclick="openProfileModal()"
-                class="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition mb-1">
-                <i class="fas fa-key w-4"></i>
-                <span>Parolni o'zgartirish</span>
-            </button>
-            <button onclick="logout()"
-                class="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition">
-                <i class="fas fa-sign-out-alt w-4"></i>
-                <span>Chiqish</span>
-            </button>
         </div>
     </aside>
 
@@ -366,7 +355,7 @@
                 <div class="flex flex-wrap items-end gap-3">
                     <div class="flex-1 min-w-[150px]">
                         <label class="block text-xs font-semibold text-slate-500 mb-1.5">Sinf bo'yicha</label>
-                        <input type="text" id="resultsClassFilter" placeholder="Masalan: 7-A"
+                        <input type="text" id="resultsClassFilter" placeholder="7-A"
                             class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                     </div>
                     <div class="flex-1 min-w-[150px]">
@@ -420,20 +409,20 @@
                 <div id="reportsList">
                     <div class="text-center py-10 text-slate-500">
                         <i class="fas fa-chart-bar text-3xl text-slate-300 mb-3"></i>
-                        <p class="text-sm">Foydalanuvchilar bo'limidan tarix ikonkasini bosing.</p>
+                        <p class="text-sm">Hisobotlar yo‘q.</p>
                     </div>
                 </div>
             </div>
         </section>
 
         <section id="section-export" class="hidden">
-          <div class="export-card"><div class="export-heading"><div><span class="export-eyebrow">PDF HISOBOT</span><h2>Sinf natijalarini eksport qilish</h2><p>Fanlarni tanlang va sinfning umumiy natijalarini bitta PDFda yuklab oling.</p></div><span class="export-icon">PDF</span></div>
+          <div class="export-card"><div class="export-heading"><div><span class="export-eyebrow">PDF HISOBOT</span><h2>Natijalarni eksport qilish</h2></div><span class="export-icon">PDF</span></div>
           <div class="export-controls"><label>Sinf<select id="export-class"><option value="*">Barcha sinflar</option></select></label><button id="export-refresh" type="button">Yangilash</button></div>
           <div class="export-subject-heading"><strong>Fanlar</strong><label><input id="export-all" type="checkbox" checked> Barcha fanlar</label></div>
           <div id="export-subjects" class="export-subjects"></div>
-          <div class="export-actions"><p>Har bir fan: jami savol · to‘g‘ri javob · natija %. Bir nechta urinish bo‘lsa, oxirgi tugallangan natija olinadi.</p><button id="export-download" type="button" disabled>PDF yuklab olish</button></div>
+          <div class="export-actions"><span class="export-format">PDF · Sinflar bo‘yicha</span><button id="export-download" type="button" disabled>PDF yuklab olish</button></div>
           <p id="export-message" role="status" aria-live="polite"></p></div>
-          <div class="export-card"><div class="export-preview-title"><h3>Jadval ko‘rinishi</h3><span>Bo‘sh — tugallangan natija yo‘q</span></div><div id="export-preview" class="export-table-wrap"></div></div>
+          <div class="export-card"><div class="export-preview-title"><h3>Jadval ko‘rinishi</h3><span>Bo‘sh — topshirmagan</span></div><div id="export-preview" class="export-table-wrap"></div></div>
         </section>
         </div><!-- /p-6 -->
     </main>
@@ -521,7 +510,7 @@
                 <div class="grid grid-cols-2 gap-4 mb-4">
                     <div class="col-span-2">
                         <label class="block text-sm font-semibold text-slate-700 mb-1.5">Fan nomi *</label>
-                        <input type="text" id="subjectName" required placeholder="Masalan: Matematika"
+                        <input type="text" id="subjectName" required placeholder="Fan nomi"
                             class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                     </div>
                     <div class="col-span-2">
@@ -632,7 +621,7 @@
                         class="border border-slate-300 rounded-lg max-h-44 overflow-y-auto divide-y divide-slate-100 bg-white">
                         <div class="px-3 py-3 text-sm text-slate-400">Yuklanmoqda...</div>
                     </div>
-                    <p class="text-xs text-slate-400 mt-1">Talaba bir nechta fandan imtihon topshirishi mumkin</p>
+
                 </div>
 
                 <p id="userFormError" class="text-red-500 text-xs mt-2 hidden"></p>

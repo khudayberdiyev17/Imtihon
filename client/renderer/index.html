@@ -7,6 +7,7 @@
         content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://imtihon.cybertron.uz wss://imtihon.cybertron.uz http://localhost:* ws://localhost:*;">
   <title>Imtihon Tizimi</title>
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/minimal.css">
 </head>
 <body>
 
@@ -179,6 +180,8 @@
         <div class="test-progress-fill" id="test-progress-fill" style="width:0%"></div>
       </div>
     </div>
+
+    <button class="btn btn-primary" id="btn-submit-test">Tugatish</button>
     <div class="test-timer" id="test-timer">
       <span class="timer-icon">⏱</span>
       <span class="timer-value" id="timer-value">00:00</span>
@@ -191,7 +194,7 @@
       <p class="question-num" id="question-num">1-savol</p>
       <p class="question-text" id="question-text"></p>
       <div id="question-img-wrap" class="question-img-wrap hidden">
-        <img id="question-img" src="" alt="Savol rasmi">
+        <button type="button" id="open-question-image" class="question-image-button" aria-label="Savol rasmini kattalashtirish" title="Kattalashtirish"><img id="question-img" src="" alt="Savol rasmi"><span class="image-expand-icon" aria-hidden="true">⤢</span></button>
       </div>
     </div>
 
@@ -206,17 +209,16 @@
       <span>←</span> Oldingi
     </button>
 
-    <div class="q-dots" id="q-dots">
-      <!-- Navigatsiya nuqtalari -->
+    <div class="question-navigation">
+      <div class="question-summary" id="question-summary" aria-live="polite"></div>
+      <nav class="q-dots" id="q-dots" aria-label="Savollar navigatsiyasi"></nav>
     </div>
 
     <div class="test-right-nav">
       <button class="btn btn-ghost" id="btn-next">
         Keyingi <span>→</span>
       </button>
-      <button class="btn btn-danger" id="btn-submit-test">
-        Topshirish
-      </button>
+
     </div>
   </div>
 
@@ -280,6 +282,15 @@
 <!-- ═══════════════════════════════════════════════════════════════════════
      MODAL: Topshirishni tasdiqlash
 ═══════════════════════════════════════════════════════════════════════ -->
+<dialog id="image-viewer" aria-labelledby="image-viewer-title">
+  <div class="image-viewer-toolbar"><h3 id="image-viewer-title">Savol rasmi</h3><div class="image-viewer-controls">
+    <button type="button" id="image-zoom-out" aria-label="Kichraytirish">−</button>
+    <button type="button" id="image-zoom-reset" title="Oynaga moslash">100%</button>
+    <button type="button" id="image-zoom-in" aria-label="Kattalashtirish">+</button>
+    <button type="button" id="image-viewer-close" aria-label="Rasmni yopish">×</button>
+  </div></div>
+  <div class="image-viewer-stage" id="image-viewer-stage"><img id="image-viewer-image" alt="Savol rasmi — kattalashtirilgan"></div>
+</dialog>
 <div class="modal-overlay hidden" id="confirm-modal">
   <div class="modal-box">
     <h3 class="modal-title">Imtihonni topshirish</h3>

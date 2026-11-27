@@ -1074,3 +1074,15 @@ body.light-mode .results-stats { border-top-color: rgba(37,99,235,0.10); }
 body.light-mode .stat          { color: #475569; }
 body.light-mode .stat-sep      { background: rgba(37,99,235,0.10); }
 body.light-mode .score-label-sm{ color: #64748b; }
+
+.question-image-button{position:relative;display:inline-block;padding:0;border:0;background:transparent;cursor:zoom-in;border-radius:12px;overflow:hidden}
+.question-image-button:focus-visible{outline:3px solid #2563eb;outline-offset:4px}
+.image-expand-icon{position:absolute;right:10px;bottom:10px;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:#0f172acc;color:#fff;font-size:23px}
+#image-viewer{padding:0;border:1px solid #334155;border-radius:18px;background:#0f172a;color:#f8fafc;width:94vw;max-width:1400px;height:90vh;max-height:90vh;margin:auto;overflow:hidden;box-shadow:0 25px 80px #0008}
+#image-viewer::backdrop{background:#020617c9;backdrop-filter:blur(5px)}
+.image-viewer-toolbar{height:66px;display:flex;justify-content:space-between;align-items:center;padding:12px 20px;border-bottom:1px solid #334155}
+.image-viewer-toolbar h3{font-size:15px;font-weight:600}.image-viewer-controls{display:flex;gap:8px}
+.image-viewer-controls button{min-width:40px;height:38px;padding:0 10px;background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:9px;font-size:18px;cursor:pointer}
+.image-viewer-controls button:disabled{opacity:.4;cursor:default}.image-viewer-controls button:focus-visible{outline:2px solid #60a5fa}
+.image-viewer-stage{height:calc(100% - 66px);overflow:auto;padding:18px;text-align:center;overscroll-behavior:contain}
+#image-viewer-image{display:block;margin:0 auto;max-width:none;max-height:none;object-fit:contain}

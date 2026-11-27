@@ -3,7 +3,7 @@ const exportEl=id=>document.getElementById('export-'+id);
 function exportSelection(){return [...document.querySelectorAll('#export-subjects input:checked')].map(el=>el.value);}
 async function loadExport(){
  if(exportMetadata){return refreshExport();}
- exportEl('message').textContent='Fanlar va sinflar yuklanmoqda…';
+ exportEl('message').textContent='Yuklanmoqda…';
  try{
   const res=await apiFetch('/users/export?metadata=1');const data=await res.json();if(!res.ok)throw Error(data.error);
   for(const name of data.classes){const opt=document.createElement('option');opt.value=name;opt.textContent=name||'Sinf belgilanmagan';exportEl('class').appendChild(opt);}
@@ -15,11 +15,11 @@ async function loadExport(){
 async function refreshExport(){
  const request=++exportRequest;exportData=null;exportEl('download').disabled=true;exportEl('preview').replaceChildren();
  const ids=exportSelection();if(!ids.length){exportEl('message').textContent='Kamida bitta fan tanlang.';return;}
- exportEl('message').textContent='Natijalar yuklanmoqda…';
+ exportEl('message').textContent='Yuklanmoqda…';
  try{
   const params=new URLSearchParams({subjectIds:ids.join(',')});if(exportEl('class').value!=='*')params.set('className',exportEl('class').value);
   const res=await apiFetch('/users/export?'+params);const data=await res.json();if(!res.ok)throw Error(data.error);if(request!==exportRequest)return;
-  exportData=data;const rows=ExamExport.rows(data);exportEl('message').textContent=rows.length?rows.length+' nafar talaba · '+data.subjects.length+' ta fan. PDF sinflar bo‘yicha alohida sahifalarga ajratiladi.':'Bu sinfda talabalar yo‘q.';
+  exportData=data;const rows=ExamExport.rows(data);exportEl('message').textContent=rows.length?rows.length+' nafar talaba · '+data.subjects.length+' ta fan':'Bu sinfda talabalar yo‘q.';
   exportEl('download').disabled=!rows.length;renderExportPreview(data,rows);
  }catch(e){if(request===exportRequest)exportEl('message').textContent=e.message||'Yuklashda xato';}
 }
@@ -28,7 +28,7 @@ function renderExportPreview(data,rows){
  const th=(row,text,span=1,rs=1)=>{const c=document.createElement('th');c.textContent=text;c.colSpan=span;c.rowSpan=rs;row.appendChild(c);};
  th(r,'№',1,2);th(r,'FISh / Sinf',1,2);for(const s of data.subjects){th(r,s.name,3);['Jami','To‘g‘ri','Natija %'].forEach(t=>th(sub,t));}
  const body=table.createTBody();rows.slice(0,100).forEach((row,i)=>{const tr=body.insertRow();tr.insertCell().textContent=i+1;tr.insertCell().textContent=row.name+' / '+row.className;for(const c of row.cells){tr.insertCell().textContent=c.total;tr.insertCell().textContent=c.correct??'—';const pct=tr.insertCell();pct.textContent=c.pct===null?'Bo‘sh':c.pct+'%';pct.style.backgroundColor=ExamExport.color(c.pct);pct.style.fontWeight='700';}});
- exportEl('preview').appendChild(table);if(rows.length>100){const p=document.createElement('p');p.textContent='Ko‘rinishda dastlabki 100 talaba. PDFga barcha talabalar kiritiladi.';exportEl('preview').appendChild(p);}
+ exportEl('preview').appendChild(table);if(rows.length>100){const p=document.createElement('p');p.textContent='Dastlabki 100 talaba · PDFda barchasi';exportEl('preview').appendChild(p);}
 }
 function loadPdfLibraries(){
  if(!pdfLibraries)pdfLibraries=(async()=>{for(const src of ['vendor/pdfmake.min.js','vendor/vfs_fonts.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=src;script.onload=resolve;script.onerror=()=>reject(Error('PDF kutubxonasini yuklab bo‘lmadi'));document.head.appendChild(script);});})().catch(e=>{pdfLibraries=null;throw e;});return pdfLibraries;

@@ -28,7 +28,7 @@ const authenticateStudent = async (req, res, next) => {
       return res.status(403).json({ 
         error: 'User is blocked',
         blockReason: user.blockReason,
-        message: 'Siz klaviaturadan ko\'p foydalandingiz va bloklandingiz. Adminga murojaat qiling'
+        message: 'Siz bloklangansiz. Adminga murojaat qiling'
       });
     }
 

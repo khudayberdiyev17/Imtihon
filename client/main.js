@@ -1,6 +1,33 @@
 const { app, BrowserWindow, globalShortcut, ipcMain } = require('electron');
 const path = require('path');
 const fs   = require('fs');
+const { spawn } = require('child_process');
+const readline = require('readline');
+let guardProcess, guardReady, violationSent = false;
+
+function reportViolation(reason) {
+  if (!testActive || violationSent || allowQuit) return;
+  violationSent = true;
+  mainWindow?.webContents.send('exam-violation', reason);
+}
+
+function prepareGuard() {
+  if (process.platform !== 'win32') return Promise.reject(new Error('Imtihon uchun Windows klientdan foydalaning.'));
+  if (guardReady) return guardReady;
+  guardReady = new Promise((resolve, reject) => {
+    const script = IS_PROD ? path.join(process.resourcesPath, 'keyboard-guard.ps1') : path.join(__dirname, 'keyboard-guard.ps1');
+    guardProcess = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {windowsHide:true, stdio:['pipe','pipe','pipe']});
+    const timer = setTimeout(() => { guardProcess?.kill(); reject(new Error('Klaviatura nazorati ishga tushmadi. Klientni qayta oching.')); }, 15000);
+    readline.createInterface({input:guardProcess.stdout}).on('line', line => {
+      if (line.trim() === 'ready') {clearTimeout(timer);resolve(true);}
+      else if (['windows_key','forbidden_shortcut'].includes(line.trim())) reportViolation(line.trim());
+    });
+    guardProcess.stderr.on('data', () => {});
+    guardProcess.on('error', () => {clearTimeout(timer);reject(new Error('Klaviatura nazoratini ishga tushirib bo‘lmadi.'));});
+    guardProcess.on('exit', () => {clearTimeout(timer);guardReady=null;reportViolation('guard_stopped');reject(new Error('Klaviatura nazorati to‘xtadi.'));});
+  });
+  return guardReady;
+}
 
 let mainWindow = null;
 let allowQuit  = false;
@@ -18,7 +45,7 @@ function readConfig() {
         path.join(path.dirname(process.execPath), 'config.json'),
         path.join(process.resourcesPath, 'config.json')
       ]
-    : [path.join(__dirname, 'config.json')];
+    : [process.env.EXAM_CONFIG_PATH, path.join(__dirname, 'config.json')].filter(Boolean);
 
   for (const loc of locations) {
     try {
@@ -59,6 +86,10 @@ function createWindow() {
   // ── Keyboard blocking (renderer level) ───────────────────────────────────
   mainWindow.webContents.on('before-input-event', (event, input) => {
     const { key, alt, control, meta, shift } = input;
+    if (input.type === 'keyDown' && (meta || ['Meta','Super','OS'].includes(key) ||
+        (alt && ['Tab','Escape','F4'].includes(key)) ||
+        (control && (key === 'Escape' || (shift && ['i','j','c','o'].includes(key.toLowerCase())))) ||
+        ['F12','F5','F11','PrintScreen'].includes(key))) reportViolation('forbidden_shortcut');
 
     if (meta)                            return event.preventDefault(); // Win key
     if (alt  && key === 'F4')            return event.preventDefault();
@@ -73,7 +104,7 @@ function createWindow() {
     if (control) {
       const blocked = ['d','D','w','W','t','T','n','N','r','R','l','L',
                        'p','P','u','U','s','S','h','H','j','J','k','K'];
-      if (blocked.includes(key))         return event.preventDefault();
+      if (blocked.includes(key)) {reportViolation('forbidden_shortcut');return event.preventDefault();}
     }
 
     // Allow Ctrl+Shift+O (emergency) → handled by globalShortcut
@@ -82,6 +113,7 @@ function createWindow() {
 
   // ── Prevent minimize (touchpad 3-finger swipe, Win+D, etc.) ─────────────
   mainWindow.on('minimize', () => {
+    reportViolation('window_minimized');
     if (!allowQuit) {
       mainWindow.restore();
       mainWindow.focus();
@@ -90,6 +122,7 @@ function createWindow() {
 
   // ── Refocus on blur ───────────────────────────────────────────────────────
   mainWindow.on('blur', () => {
+    reportViolation('focus_lost');
     if (!allowQuit && mainWindow && !mainWindow.isDestroyed()) {
       setTimeout(() => {
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -102,7 +135,7 @@ function createWindow() {
 
   // ── Block close unless allowed ────────────────────────────────────────────
   mainWindow.on('close', (e) => {
-    if (!allowQuit) e.preventDefault();
+    if (!allowQuit) {reportViolation('window_closed');e.preventDefault();}
   });
 }
 
@@ -121,14 +154,19 @@ app.whenReady().then(() => {
 });
 
 // ── App events ────────────────────────────────────────────────────────────────
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => {globalShortcut.unregisterAll();guardProcess?.kill();});
 
 app.on('window-all-closed', () => app.quit());
 
 // ── IPC handlers ─────────────────────────────────────────────────────────────
 ipcMain.handle('get-config', () => readConfig());
 
-ipcMain.on('test-active', (_event, active) => { testActive = active === true; });
+ipcMain.handle('prepare-guard', () => prepareGuard());
+ipcMain.on('test-active', (_event, active) => {
+  if (_event.sender !== mainWindow?.webContents) return;
+  testActive = active === true;
+  if (testActive) {violationSent = false;if (!mainWindow.isFocused()) reportViolation('focus_lost');}
+});
 ipcMain.on('force-quit', () => {
   if (testActive) return;
   allowQuit = true;

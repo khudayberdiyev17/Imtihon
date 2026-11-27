@@ -1,0 +1,10 @@
+services:
+  mongodb:
+    container_name: imtihon-local-db
+    restart: "no"
+  server:
+    container_name: imtihon-local-api
+    restart: "no"
+  admin-panel:
+    container_name: imtihon-local-web
+    restart: "no"

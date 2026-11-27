@@ -1,13 +1,14 @@
 {
   "name": "exam-client",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Imtihon tizimi - talabalar uchun Windows klient",
   "author": "Exam System",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "build": "electron-builder --win --x64",
-    "build:dir": "electron-builder --win --x64 --dir"
+    "build:dir": "electron-builder --win --x64 --dir",
+    "test": "node --test test/*.test.cjs"
   },
   "dependencies": {},
   "devDependencies": {
@@ -47,6 +48,10 @@
       {
         "from": "config.json",
         "to": "config.json"
+      },
+      {
+        "from": "keyboard-guard.ps1",
+        "to": "keyboard-guard.ps1"
       }
     ],
     "files": [

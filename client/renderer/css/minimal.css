@@ -1,0 +1,57 @@
+/* Shared, quiet surfaces for both themes. */
+:root { --surface: #151e2e; --bg-0: #101724; --border: #2b374a; --text-3: #94a3b8; }
+body.light-mode { --surface: #fff; --bg-0: #f5f6f8; --border: #e2e6ed; --text-3: #64748b; }
+.bg-layer, body.light-mode .bg-layer { background: var(--bg-0); }
+.bg-glow { display: none; }
+.card, .subject-card, body.light-mode .subject-card { background: var(--surface); box-shadow: 0 2px 8px #00000005; border-radius: 16px; }
+.subject-card::before, .subject-card::after { display: none; }
+.subject-card:hover, body.light-mode .subject-card:hover { background: var(--surface); box-shadow: none; transform: none; border-color: var(--accent); }
+.btn, .btn-finish-exam { border-radius: 9px; box-shadow: none; }
+.btn-primary:hover, .btn-danger:hover, .btn-finish-exam:hover { box-shadow: none; transform: none; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.subjects-header { padding-right: 56px; }
+.theme-toggle { top: 16px; right: 20px; width: 36px; height: 36px; border-radius: 9px; box-shadow: none; background: var(--surface); }
+.test-topbar, body.light-mode .test-topbar { height: 72px; padding: 0 80px 0 32px; gap: 24px; background: var(--surface); backdrop-filter: none; }
+.test-center { max-width: 300px; margin: 0 auto; }
+.test-subject { font-size: 16px; }
+.test-timer { border-radius: 9px; padding: 8px 12px; flex-shrink: 0; }
+.test-progress-fill { background: var(--accent); }
+.test-body { width: 100%; max-width: 1280px; margin: 0 auto; padding: 32px; gap: 32px; min-height: 0; }
+.question-wrap { padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; min-width: 0; }
+.question-text { font-size: 19px; overflow-wrap: anywhere; }
+.options-list { width: 46%; min-width: 0; gap: 12px; }
+.option-btn, body.light-mode .option-btn { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; animation: none; flex-shrink: 0; }
+.option-btn:hover { transform: none; }
+.option-btn.selected { box-shadow: inset 3px 0 var(--accent); }
+.opt-letter { border-radius: 8px; }
+.opt-text { font-size: 16px; overflow-wrap: anywhere; }
+.test-bottombar, body.light-mode .test-bottombar { height: auto; min-height: 104px; padding: 14px 32px; background: var(--surface); backdrop-filter: none; gap: 24px; }
+.question-navigation { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px; }
+.question-summary { font-size: 12px; color: var(--text-2); }
+.q-dots { justify-content: flex-start; overflow-x: auto; gap: 6px; padding: 3px 3px 7px; scrollbar-width: thin; }
+.question-step { position: relative; flex: 0 0 36px; height: 36px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+.question-step.answered { background: var(--green-soft); border-color: var(--green-border); color: var(--text-1); }
+.question-step.answered::after { content: ''; position: absolute; bottom: 3px; left: 12px; right: 12px; height: 2px; background: var(--green); }
+.question-step.current { background: var(--accent); color: white; border-color: var(--accent); font-weight: 700; }
+.question-step.current.answered::after { background: white; }
+.test-right-nav, #btn-prev { flex-shrink: 0; }
+@media (max-width: 900px) {
+  .test-body { padding: 20px; gap: 20px; }
+  .test-bottombar, body.light-mode .test-bottombar { padding: 12px 20px; gap: 14px; flex-wrap: wrap; }
+  .question-navigation { order: -1; flex-basis: 100%; }
+  .test-right-nav { margin-left: auto; }
+  .subjects-header { flex-wrap: wrap; gap: 16px; }
+}
+@media (max-width: 640px) {
+  .test-topbar, body.light-mode .test-topbar { padding-left: 16px; gap: 12px; }
+  .test-center { display: none; }
+  .test-timer { margin-left: auto; }
+  .test-body { flex-direction: column; overflow-y: auto; padding: 16px; }
+  .question-wrap { flex: none; overflow: visible; padding: 20px; }
+  .options-list { width: 100%; overflow: visible; flex-shrink: 0; }
+  .subjects-header-right { flex-wrap: wrap; }
+  .results-card { width: min(440px, 100%); padding: 28px 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

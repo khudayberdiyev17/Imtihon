@@ -1729,8 +1729,6 @@ function toggleStudentRows(uid) {
 }
 
 async function deleteResult(sessionId, studentName) {
-    showToast('Natijalar audit uchun saqlanadi; o‘chirish yopilgan.', 'info');
-    return;
     showConfirm(
         `${studentName} natijasini o'chirishni xohlaysizmi? O'chirilgandan so'ng talaba bu fandan qayta imtihon topshira oladi.`,
         async () => {
@@ -1743,6 +1741,8 @@ async function deleteResult(sessionId, studentName) {
                 }
                 showToast('Natija o\'chirildi. Talaba qayta topshira oladi.', 'success');
                 loadExamResults();
+                if (!document.getElementById('section-reports').classList.contains('hidden')) loadReports();
+                if (typeof exportData !== 'undefined') exportData = null;
             } catch (err) {
                 if (err.message !== 'Unauthorized') showToast(err.message, 'error');
             }
@@ -1770,3 +1770,15 @@ function escHtml(str) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
 }
+
+function closeAdminProfile() {
+    document.getElementById('admin-profile-menu').hidden = true;
+    document.getElementById('admin-profile-toggle').setAttribute('aria-expanded', 'false');
+}
+document.getElementById('admin-profile-toggle').addEventListener('click', () => {
+    const menu = document.getElementById('admin-profile-menu');
+    menu.hidden = !menu.hidden;
+    document.getElementById('admin-profile-toggle').setAttribute('aria-expanded', String(!menu.hidden));
+});
+document.addEventListener('click', e => {if (!e.target.closest('.admin-profile-area')) closeAdminProfile();});
+document.addEventListener('keydown', e => {if(e.key==='Escape'){const wasOpen=!document.getElementById('admin-profile-menu').hidden;closeAdminProfile();if(wasOpen)document.getElementById('admin-profile-toggle').focus();}});

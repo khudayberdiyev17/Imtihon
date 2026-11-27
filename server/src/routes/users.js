@@ -131,8 +131,16 @@ router.put('/:id', authenticateAdmin, async (req, res) => {
 });
 
 // Delete a test result (admin only) — MUST be before /:id to avoid route conflict
-router.delete('/results/:sessionId', authenticateAdmin, (_req,res) => {
-  res.status(403).json({error:'Exam results are retained for audit'});
+router.delete('/results/:sessionId', authenticateAdmin, async (req,res) => {
+  try {
+    if (!/^[a-f0-9]{24}$/i.test(req.params.sessionId)) return res.status(400).json({error:'Invalid session ID'});
+    const session = await TestSession.findById(req.params.sessionId).select('userId subjectId status').lean();
+    if (!session) return res.status(404).json({error:'Result not found'});
+    if (session.status !== 'completed') return res.status(409).json({error:'Only completed results can be deleted'});
+    // Clear all completed attempts for this student/subject so retaking is possible.
+    const deleted = await TestSession.deleteMany({userId:session.userId,subjectId:session.subjectId,status:'completed'});
+    res.json({message:'Result deleted; subject can be retaken',deleted:deleted.deletedCount});
+  } catch(e) {console.error('Delete result error:',e);res.status(500).json({error:'Failed to delete result'});}
 });
 
 // Delete a user (admin only) — cascade deletes all related data

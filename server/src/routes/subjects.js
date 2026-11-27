@@ -27,6 +27,7 @@ router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
       completedSubjectsMap[s.subjectId.toString()] = s;
     });
 
+    const active = require('./test').activeSessions.get(String(user._id));
     const result = subjects.map(subject => {
       const subjectId = subject._id.toString();
       return {
@@ -34,6 +35,7 @@ router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
         name: subject.name,
         description: subject.description,
         totalTimeLimit: subject.totalTimeLimit,
+        remainingTime: active?.subjectId === subjectId ? Math.max(0, active.totalTimeLimit - (Date.now() - active.startTime)) : null,
         passingThreshold: subject.passingThreshold || { thresholdType: 'percent', thresholdValue: 60 },
         questionCount: subject.questions ? subject.questions.length : 0,
         isCompleted: completedSubjectIds.includes(subjectId),

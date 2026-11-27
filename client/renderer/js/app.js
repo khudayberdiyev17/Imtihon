@@ -162,6 +162,9 @@ const BLOCK_ICONS = {
 };
 
 function handleBlocked(reason, message) {
+  if (S.blocked) return;
+  S.blocked = true;
+  window.electronAPI?.setTestActive(false);
   clearTest();
   // Show full-screen blocked overlay
   const overlay    = $('blocked-overlay');
@@ -220,6 +223,7 @@ function initLogin() {
         return;
       }
 
+      S.blocked = false;
       S.token = data.token;
       S.user  = data.user;
 
@@ -428,6 +432,8 @@ function renderSubjects(subjects) {
    TEST SCREEN
 ══════════════════════════════════════════════════════════════════════════ */
 async function startTest(subjectId, subjectName, timeLimitMin) {
+  S.blocked = false;
+  S.violationPending = false;
   showScreen('test');
   $('test-subject-name').textContent = subjectName;
   $('timer-value').textContent = fmtTime(timeLimitMin * 60);
@@ -437,6 +443,7 @@ async function startTest(subjectId, subjectName, timeLimitMin) {
   $('test-progress-fill').style.width = '0%';
 
   try {
+    await window.electronAPI?.prepareGuard();
     const data = await GET(`/test/questions?subjectId=${subjectId}`, S.token);
 
     S.test.sessionId        = data.sessionId;
@@ -473,6 +480,7 @@ async function startTest(subjectId, subjectName, timeLimitMin) {
 
 /* ── Question rendering ───────────────────────────────────────────────────── */
 function renderQuestion(index) {
+  closeImageViewer();
   const q   = S.test.questions[index];
   if (!q) return;
   S.test.currentIndex = index;
@@ -540,42 +548,38 @@ function selectAnswer(qIndex, optIndex) {
 
   updateDots(S.test.currentIndex);
 
-  // Auto-advance to next question after short delay
-  const total = S.test.questions.length;
-  if (qIndex < total - 1) {
-    setTimeout(() => renderQuestion(qIndex + 1), 450);
-  }
 }
 
-/* ── Question dots ────────────────────────────────────────────────────────── */
+/* Numbered question navigation */
 function buildDots() {
   const wrap = $('q-dots');
-  wrap.innerHTML = '';
-  const total = S.test.questions.length;
-  const MAX_DOTS = 20;
-
-  if (total <= MAX_DOTS) {
-    for (let i = 0; i < total; i++) {
-      const d = document.createElement('div');
-      d.className   = 'q-dot';
-      d.dataset.idx = i;
-      d.title       = `${i + 1}-savol`;
-      d.addEventListener('click', () => renderQuestion(i));
-      wrap.appendChild(d);
-    }
-  } else {
-    // Show compact dots with ellipsis
-    wrap.innerHTML = `<span style="font-size:12px;color:var(--text-3)">${total} ta savol</span>`;
-  }
+  wrap.replaceChildren();
+  S.test.questions.forEach((_, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'question-step';
+    button.dataset.idx = i;
+    button.textContent = i + 1;
+    button.addEventListener('click', () => renderQuestion(i));
+    wrap.appendChild(button);
+  });
 }
 
 function updateDots(currentIndex) {
-  document.querySelectorAll('.q-dot').forEach(d => {
-    const i = parseInt(d.dataset.idx);
-    d.classList.remove('current', 'answered');
-    if (i === currentIndex)             d.classList.add('current');
-    else if (S.test.answers[i] != null) d.classList.add('answered');
+  let answered = 0;
+  document.querySelectorAll('.question-step').forEach(button => {
+    const i = Number(button.dataset.idx);
+    const done = S.test.answers[i] != null;
+    if (done) answered++;
+    button.classList.toggle('answered', done);
+    button.classList.toggle('current', i === currentIndex);
+    button.setAttribute('aria-label', `${i + 1}-savol, ${done ? 'javob berilgan' : 'javob berilmagan'}`);
+    if (i === currentIndex) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
   });
+  $('question-summary').textContent = `Javob berildi: ${answered} / ${S.test.questions.length} · Qoldi: ${S.test.questions.length - answered}`;
+  const current = $('q-dots').querySelector('.current');
+  if (current) current.scrollIntoView({block: 'nearest', inline: 'nearest'});
 }
 
 /* ── Timer ────────────────────────────────────────────────────────────────── */
@@ -629,6 +633,7 @@ function onTestKeyDown(e) {
 
 /* ── Cleanup ──────────────────────────────────────────────────────────────── */
 function clearTest() {
+  closeImageViewer();
   clearInterval(S.test.timerHandle);
   clearInterval(S.test.heartbeatHandle);
   document.removeEventListener('keydown', onTestKeyDown);
@@ -650,7 +655,7 @@ function trySubmitTest() {
 }
 
 async function submitTest(reason = 'manual') {
-  if (S.test.submitting) return;
+  if (S.test.submitting || S.violationPending || S.blocked) return;
   S.test.submitting = true;
   clearTest();
 
@@ -666,7 +671,7 @@ async function submitTest(reason = 'manual') {
   } catch(e) {
     toast(e.message || 'Topshirishda xato.', 'error');
     toast('Natija tasdiqlanmadi. Javoblar saqlanib turibdi; qayta topshiring.', 'error');
-    startHeartbeat();
+    if (!S.blocked && !S.violationPending) {startTimer();startHeartbeat();}
   } finally {
     S.test.submitting = false;
   }
@@ -696,6 +701,8 @@ function initTestNav() {
    RESULTS SCREEN
 ══════════════════════════════════════════════════════════════════════════ */
 function showResults(data) {
+  const completed = S.subjects.find(s => s.id === S.test.subjectId);
+  if (completed) completed.isCompleted = true;
   window.electronAPI?.setTestActive(false);
   showScreen('results');
 
@@ -795,6 +802,7 @@ async function boot() {
   initLogin();
   initProfile();
   initTestNav();
+  initImageViewer();
   initResults();
   initFinishExam();
 
@@ -803,3 +811,59 @@ async function boot() {
 }
 
 document.addEventListener('DOMContentLoaded', boot);
+
+let imageZoom = 1, imageFitWidth = 0;
+function closeImageViewer() {
+  const dialog = $('image-viewer');
+  if (dialog?.open) dialog.close();
+}
+function updateImageZoom() {
+  $('image-viewer-image').style.width = Math.round(imageFitWidth * imageZoom) + 'px';
+  $('image-zoom-reset').textContent = Math.round(imageZoom * 100) + '%';
+  $('image-zoom-out').disabled = imageZoom <= 1;
+  $('image-zoom-in').disabled = imageZoom >= 4;
+}
+function initImageViewer() {
+  const dialog = $('image-viewer'), image = $('image-viewer-image'), stage = $('image-viewer-stage');
+  function fitImage() {
+    const source = $('question-img');
+    if (!dialog.open || !source.naturalWidth) return;
+    imageFitWidth = Math.min(stage.clientWidth - 36, (stage.clientHeight - 36) * source.naturalWidth / source.naturalHeight, source.naturalWidth);
+    imageZoom = 1; updateImageZoom();stage.scrollTop = 0;stage.scrollLeft = 0;
+  }
+  $('open-question-image').addEventListener('click', () => {
+    const source = $('question-img');
+    if (!source.getAttribute('src') || !source.naturalWidth) return;
+    image.src = source.src; dialog.showModal(); fitImage();$('image-viewer-close').focus();
+  });
+  $('image-zoom-in').onclick = () => {imageZoom = Math.min(4, imageZoom + .5);updateImageZoom();};
+  $('image-zoom-out').onclick = () => {imageZoom = Math.max(1, imageZoom - .5);updateImageZoom();};
+  $('image-zoom-reset').onclick = fitImage;
+  $('image-viewer-close').onclick = closeImageViewer;
+  dialog.addEventListener('click', e => {if(e.target === dialog)closeImageViewer();});
+  dialog.addEventListener('close', () => image.removeAttribute('src'));
+  window.addEventListener('resize', fitImage);
+}
+
+
+// Freeze locally immediately; HTTP retries do not depend on a live WebSocket.
+window.electronAPI?.onViolation(async reason => {
+  if (S.violationPending || S.blocked || !S.test.sessionId || !S.token) return;
+  S.violationPending = true;
+  clearTest();
+  $('blocked-title').textContent = 'Imtihon to‘xtatildi';
+  $('blocked-msg').textContent = 'Imtihon oynasidan chiqish yoki taqiqlangan tugma aniqlandi. Adminga murojaat qiling.';
+  $('blocked-countdown').textContent = '—';
+  $('blocked-overlay').classList.remove('hidden');
+  const token = S.token, sessionId = S.test.sessionId;
+  while (S.violationPending && S.token === token) {
+    try {
+      await POST('/test/violation', {sessionId, reason}, token);
+      S.violationPending = false;
+      handleBlocked('excessive_keys', 'Imtihon qoidasi buzilgani uchun bloklandingiz. Adminga murojaat qiling.');
+    } catch (error) {
+      if (error.blocked) {S.violationPending = false;break;}
+      await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+  }
+});

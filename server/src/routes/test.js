@@ -3,12 +3,41 @@ const router = express.Router();
 const Subject = require('../models/Subject');
 const TestSession = require('../models/TestSession');
 const User = require('../models/User');
+const BlockLog = require('../models/BlockLog');
 const { authenticateStudent } = require('../middleware/auth');
 
 // Global map to track active test sessions (in-memory for real-time tracking)
 // Key: userId, Value: { subjectId, startTime, lastHeartbeat, timeoutHandle, ... }
 const activeSessions = new Map();
 const starting = new Set();
+const violationReasons = new Set(['windows_key', 'forbidden_shortcut', 'focus_lost', 'window_minimized', 'window_closed', 'guard_stopped']);
+router.post('/violation', authenticateStudent, async (req, res) => {
+  const {sessionId, reason} = req.body;
+  if (!/^[a-f0-9]{24}$/i.test(sessionId || '') || !violationReasons.has(reason)) {
+    return res.status(400).json({error: 'Invalid violation'});
+  }
+  const userId = String(req.userId);
+  try {
+    const session = await TestSession.findOne({_id: sessionId, userId, status: 'active'}).lean();
+    if (!session) return res.status(409).json({error: 'No matching active session'});
+    const blockedAt = new Date();
+    const changed = await User.findOneAndUpdate({_id: userId, status: {$ne: 'blocked'}}, {
+      $set: {status: 'blocked', blockReason: 'excessive_keys', blockedAt}
+    });
+    const active = activeSessions.get(userId);
+    if (active?.timeoutHandle) clearTimeout(active.timeoutHandle);
+    activeSessions.delete(userId);
+    await TestSession.updateMany({userId, status: 'active'}, {$set: {status: 'interrupted'}});
+    if (changed) await BlockLog.create({userId, reason: 'excessive_keys', description: `Exam violation: ${reason}; session: ${sessionId}`, blockedAt});
+    const message = {type: 'blocked', reason: 'excessive_keys', message: 'Imtihon qoidasi buzildi. Adminga murojaat qiling.'};
+    req.app.locals.wsServer?.broadcast(userId, message);
+    req.app.locals.wsServer?.broadcastAdmins({type: 'user_blocked', userId, reason, at: blockedAt.toISOString()});
+    return res.json({success: true});
+  } catch (error) {
+    console.error('Violation report failed:', error);
+    return res.status(500).json({error: 'Violation report failed'});
+  }
+});
 router.use('/questions', authenticateStudent, (req,res,next) => {
   const id = String(req.userId);
   if (starting.has(id)) return res.status(409).json({error:'Session request in progress'});
