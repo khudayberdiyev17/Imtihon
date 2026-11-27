@@ -646,7 +646,7 @@ async function importFromDocx(input) {
 
         const { questions, noMarkCount } = parseDocxQuestions(text);
         if (questions.length === 0) {
-            showToast('Savollar topilmadi. Format: "1. Savol A) variant B) variant C) to\'g\'ri* D) variant"', 'warning');
+            showToast('Savollar topilmadi. Shablondan foydalaning: har bir variant alohida qatorda, to‘g‘ri javob esa *D) 15 shaklida yoziladi.', 'warning');
             return;
         }
 
