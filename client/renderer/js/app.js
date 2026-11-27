@@ -232,7 +232,7 @@ function initLogin() {
       const firstName = (S.user.firstName || '').trim();
       const lastName  = (S.user.lastName  || '').trim();
 
-      if (!firstName && !lastName) {
+      if (!firstName || !lastName) {
         goToProfile();
       } else {
         goToSubjects();
@@ -266,6 +266,8 @@ function goToProfile() {
   $('inp-firstname').value = S.user.firstName || '';
   $('inp-lastname').value  = S.user.lastName  || '';
   $('inp-class').value     = S.user.className || '';
+  $('inp-class').readOnly = S.user.classLocked === true;
+  $('inp-class').title = S.user.classLocked ? 'Sinf administrator tomonidan belgilangan' : '';
   hideError('profile-err');
   showScreen('profile');
 }

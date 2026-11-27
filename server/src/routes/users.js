@@ -4,6 +4,7 @@ const User = require('../models/User');
 const BlockLog = require('../models/BlockLog');
 const TestSession = require('../models/TestSession');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const { authenticateAdmin, generateToken } = require('../middleware/auth');
 
 // Compact export data: no passwords, images, drafts or answer keys.
@@ -46,9 +47,46 @@ function genLogin() {
 function genPassword() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
   let pwd = '';
-  for (let i = 0; i < 12; i++) pwd += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < 12; i++) pwd += chars[crypto.randomInt(chars.length)];
   return pwd;
 }
+
+const creatingClasses = new Set();
+router.post('/class-accounts', authenticateAdmin, async (req, res) => {
+  const {className, count, subjects} = req.body;
+  if (typeof className !== 'string' || !className.trim() || className.trim().length > 40 ||
+      !Number.isInteger(count) || count < 1 || count > 50 || !Array.isArray(subjects) ||
+      !subjects.length || subjects.some(s => typeof s !== 'string')) {
+    return res.status(400).json({error: 'Sinf, 1–50 ta akkaunt va kamida bitta fan tanlang.'});
+  }
+  const adminId = String(req.userId);
+  if (creatingClasses.has(adminId)) return res.status(409).json({error: 'Oldingi yaratish jarayoni tugashini kuting.'});
+  creatingClasses.add(adminId);
+  const cards = [];
+  res.set('Cache-Control', 'no-store');
+  try {
+    const Subject = require('../models/Subject');
+    const assigned = [...new Set(subjects)];
+    if (await Subject.countDocuments({name: {$in: assigned}}) !== assigned.length) {
+      return res.status(400).json({error: 'Tanlangan fan topilmadi.'});
+    }
+    // Sequential hashing avoids a large CPU/memory spike on the small server.
+    for (let i = 0; i < count; i++) {
+      let username;
+      do {username = String(crypto.randomInt(1000000000, 10000000000));}
+      while (await User.exists({username}));
+      const password = genPassword();
+      await User.create({username, password: await bcrypt.hash(password, 10), className: className.trim(),
+        classLocked: true, subjects: assigned, role: 'student', status: 'active'});
+      cards.push({username, password, className: className.trim()});
+    }
+    return res.status(201).json({cards});
+  } catch (error) {
+    console.error('Class accounts creation failed:', error.message);
+    // Return credentials for already-created accounts even if a later insert fails.
+    return res.status(cards.length ? 201 : 500).json({cards, error: 'Yaratish to‘liq tugamadi. Yaratilgan kartochkalarni saqlang.'});
+  } finally {creatingClasses.delete(adminId);}
+});
 
 // Create a new student user (admin only)
 router.post('/', authenticateAdmin, async (req, res) => {

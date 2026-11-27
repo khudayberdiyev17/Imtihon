@@ -912,6 +912,7 @@ function renderUsers(users) {
                        <p class="text-xs font-mono text-slate-400">${escHtml(u.username)}</p>`
                     : `<p class="text-sm font-mono text-slate-700">${escHtml(u.username)}</p>`
                 }
+                <p class="text-xs text-slate-500 mt-1">${escHtml(u.className || "")}</p>
             </td>
             <td class="px-5 py-3.5 text-sm text-slate-600 hidden md:table-cell">${escHtml(subjects)}</td>
             <td class="px-5 py-3.5">
@@ -954,7 +955,7 @@ function renderUsers(users) {
 function filterUsers() {
     const q = document.getElementById('userSearch').value.toLowerCase();
     renderUsers(allUsers.filter(u =>
-        `${u.firstName || ''} ${u.lastName || ''} ${u.username} ${(u.subjects || []).join(' ')}`
+        `${u.firstName || ''} ${u.lastName || ''} ${u.username} ${u.className || ''} ${(u.subjects || []).join(' ')}`
             .toLowerCase().includes(q)
     ));
 }

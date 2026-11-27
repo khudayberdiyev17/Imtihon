@@ -69,6 +69,23 @@ async function wsAuth(message,valid){
  const retake=await api('GET','/test/questions?subjectId='+subject._id,null,student);assert(retake.sessionId!==exam.sessionId);
  await api('DELETE','/users/results/'+retake.sessionId,null,admin,409);
  await api('POST','/test/submit',{sessionId:retake.sessionId,answers:[]},student);
+ await api('POST','/users/class-accounts',{className:'7-A',count:2,subjects:[subject.name]},student,403);
+ await api('POST','/users/class-accounts',{className:'7-A',count:51,subjects:[subject.name]},admin,400);
+ await api('POST','/users/class-accounts',{className:'7-A',count:2,subjects:['missing-subject']},admin,400);
+ const batch=await api('POST','/users/class-accounts',{className:'7-A',count:2,subjects:[subject.name]},admin,201);
+ assert.equal(batch.cards.length,2);assert.notEqual(batch.cards[0].username,batch.cards[1].username);
+ for(const card of batch.cards){
+  assert.match(card.username,/^\d{10}$/);assert.equal(card.className,'7-A');
+  const login=await api('POST','/auth/login',{username:card.username,password:card.password});
+  assert.equal(login.user.classLocked,true);assert.equal(login.user.firstName,'');
+  await api('GET','/test/questions?subjectId='+subject._id,null,login.token,400);
+  await api('PUT','/auth/profile',{firstName:'Ali',lastName:'Valiyev',className:'8-B'},login.token,403);
+  await api('PUT','/auth/profile',{firstName:123,lastName:'Valiyev'},login.token,400);
+  await api('PUT','/auth/profile',{firstName:'Ali',lastName:'Valiyev'},login.token);
+  const profile=await api('GET','/auth/me',null,login.token);assert.equal(profile.className,'7-A');assert.equal(profile.firstName,'Ali');
+  await api('DELETE','/users/'+login.user.id,null,admin);
+ }
+ console.log('PASS: class account cards, unique numeric IDs, login, required names, locked class and admin-only creation');
  await api('POST','/test/violation',{sessionId:retake.sessionId,reason:'windows_key'},student,409);
  await api('DELETE','/users/results/'+retake.sessionId,null,admin);
  const guarded=await api('GET','/test/questions?subjectId='+subject._id,null,student);

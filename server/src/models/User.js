@@ -4,6 +4,7 @@ const userSchema = new mongoose.Schema({
   firstName: { type: String, default: '' },
   lastName: { type: String, default: '' },
   className: { type: String, default: '' },
+  classLocked: { type: Boolean, default: false },
   subjects: { type: [String], default: [] },
   username: { type: String, required: true, unique: true },
   password: { type: String, required: true },

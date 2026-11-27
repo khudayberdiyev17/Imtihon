@@ -39,6 +39,8 @@ router.post('/violation', authenticateStudent, async (req, res) => {
   }
 });
 router.use('/questions', authenticateStudent, (req,res,next) => {
+  if (req.user.classLocked && (!req.user.firstName.trim() || !req.user.lastName.trim()))
+    return res.status(400).json({error: 'Avval ism va familiyangizni kiriting.'});
   const id = String(req.userId);
   if (starting.has(id)) return res.status(409).json({error:'Session request in progress'});
   starting.add(id); res.once('finish',()=>starting.delete(id)); res.once('close',()=>starting.delete(id)); next();

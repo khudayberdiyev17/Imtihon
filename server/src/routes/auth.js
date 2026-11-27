@@ -62,6 +62,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
         firstName: user.firstName,
         lastName: user.lastName,
         className: user.className,
+      classLocked: user.classLocked === true,
         subjects: user.subjects || []
       }
     });
@@ -82,6 +83,7 @@ router.get('/me', authenticateStudent, async (req, res) => {
       firstName: user.firstName,
       lastName: user.lastName,
       className: user.className,
+      classLocked: user.classLocked === true,
       subjects: user.subjects || [],
       status: user.status,
       blockReason: user.blockReason || null,
@@ -99,6 +101,14 @@ router.put('/profile', authenticateStudent, async (req, res) => {
     const { firstName, lastName, className } = req.body;
     const user = req.user;
 
+    for (const value of [firstName, lastName, className]) {
+      if (value !== undefined && (typeof value !== 'string' || value.trim().length > 80))
+        return res.status(400).json({error: 'Ma’lumotlar noto‘g‘ri formatda.'});
+    }
+    if (user.classLocked && className !== undefined && className.trim() !== user.className)
+      return res.status(403).json({error: 'Sinf administrator tomonidan belgilangan.'});
+    if (user.classLocked && (!firstName?.trim() || !lastName?.trim()))
+      return res.status(400).json({error: 'Ism va familiyani kiriting.'});
     if (firstName !== undefined) user.firstName = firstName.trim();
     if (lastName !== undefined) user.lastName = lastName.trim();
     if (className !== undefined) user.className = className.trim();
@@ -113,6 +123,7 @@ router.put('/profile', authenticateStudent, async (req, res) => {
         firstName: user.firstName,
         lastName: user.lastName,
         className: user.className,
+      classLocked: user.classLocked === true,
         subjects: user.subjects || []
       }
     });
