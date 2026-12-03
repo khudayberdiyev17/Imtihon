@@ -6,6 +6,8 @@ async function loadExport(){
  exportEl('message').textContent='Yuklanmoqda…';
  try{
   const res=await apiFetch('/users/export?metadata=1');const data=await res.json();if(!res.ok)throw Error(data.error);
+  const monthSel=exportEl('month');
+  if(monthSel){monthSel.replaceChildren(new Option('Barcha oylar','*'));for(const m of (data.months||[])){monthSel.appendChild(new Option(typeof formatMonthLabel==='function'?`${formatMonthLabel(m)} (${m})`:m,m));}}
   for(const name of data.classes){const opt=document.createElement('option');opt.value=name;opt.textContent=name||'Sinf belgilanmagan';exportEl('class').appendChild(opt);}
   exportEl('subjects').replaceChildren();
   for(const s of data.subjects){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=s._id;input.checked=true;input.onchange=()=>{const n=exportSelection().length;exportEl('all').checked=n===data.subjects.length;exportEl('all').indeterminate=n>0&&n<data.subjects.length;refreshExport();};label.append(input,document.createTextNode(s.name));exportEl('subjects').appendChild(label);}
@@ -17,7 +19,7 @@ async function refreshExport(){
  const ids=exportSelection();if(!ids.length){exportEl('message').textContent='Kamida bitta fan tanlang.';return;}
  exportEl('message').textContent='Yuklanmoqda…';
  try{
-  const params=new URLSearchParams({subjectIds:ids.join(',')});if(exportEl('class').value!=='*')params.set('className',exportEl('class').value);
+  const params=new URLSearchParams({subjectIds:ids.join(',')});if(exportEl('class').value!=='*')params.set('className',exportEl('class').value);if(exportEl('month')&&exportEl('month').value!=='*')params.set('month',exportEl('month').value);
   const res=await apiFetch('/users/export?'+params);const data=await res.json();if(!res.ok)throw Error(data.error);if(request!==exportRequest)return;
   exportData=data;const rows=ExamExport.rows(data);exportEl('message').textContent=rows.length?rows.length+' nafar talaba · '+data.subjects.length+' ta fan':'Bu sinfda talabalar yo‘q.';
   exportEl('download').disabled=!rows.length;renderExportPreview(data,rows);
@@ -38,5 +40,6 @@ exportEl('download').onclick=async()=>{
  try{await loadPdfLibraries();const doc=ExamExport.documentDefinition(data);await new Promise((resolve,reject)=>{try{pdfMake.createPdf(doc).getBlob(blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Imtihon-natijalari-'+new Date().toISOString().slice(0,10)+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);resolve();});}catch(e){reject(e);}});}catch(e){exportEl('message').textContent=e.message;}finally{btn.textContent='PDF yuklab olish';btn.disabled=!exportData?.students.length;}
 };
 exportEl('class').onchange=refreshExport;
+if(exportEl('month'))exportEl('month').onchange=refreshExport;
 exportEl('all').onchange=()=>{document.querySelectorAll('#export-subjects input').forEach(el=>el.checked=exportEl('all').checked);refreshExport();};
-exportEl('refresh').onclick=()=>{exportMetadata=false;exportEl('class').replaceChildren(new Option('Barcha sinflar','*'));loadExport();};
+exportEl('refresh').onclick=()=>{exportMetadata=false;exportEl('class').replaceChildren(new Option('Barcha sinflar','*'));if(exportEl('month'))exportEl('month').replaceChildren(new Option('Barcha oylar','*'));loadExport();};

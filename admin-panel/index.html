@@ -242,6 +242,7 @@
                         </div>
                     </div>
                     <p id="totalSubjects" class="text-3xl font-bold text-slate-800">—</p>
+                    <p id="openSubjectsMeta" class="text-xs text-slate-400 mt-1"></p>
                 </div>
                 <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
                     <div class="flex items-center justify-between mb-3">
@@ -251,6 +252,90 @@
                         </div>
                     </div>
                     <p id="testsCompleted" class="text-3xl font-bold text-slate-800">—</p>
+                    <p id="dashboardAvgMeta" class="text-xs text-slate-400 mt-1"></p>
+                </div>
+            </div>
+
+            <!-- Monthly stats header & filter -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 mb-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                    <div>
+                        <h2 class="font-bold text-slate-800 text-base flex items-center gap-2">
+                            <i class="fas fa-trophy text-amber-500"></i>
+                            Oylik statistika va nominatsiyalar
+                        </h2>
+                        <p id="dashboardScopeDesc" class="text-xs text-slate-500 mt-0.5">Oylar bo'yicha jamlangan natijalar va yetakchilar</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <select id="dashboardMonthFilter" onchange="onDashboardMonthChange(this.value)"
+                            class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="all">Barcha oylar</option>
+                        </select>
+                        <button type="button" onclick="loadDashboardData()" title="Yangilash"
+                            class="px-3 py-2 text-sm bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition">
+                            <i class="fas fa-rotate-right"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Nominations grid -->
+                <div id="dashboardNominations" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
+                    <div class="skeleton h-28 w-full rounded-2xl"></div>
+                    <div class="skeleton h-28 w-full rounded-2xl"></div>
+                    <div class="skeleton h-28 w-full rounded-2xl"></div>
+                </div>
+
+                <!-- Class rankings + Top students -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <div class="border border-slate-100 rounded-2xl p-4 bg-slate-50/50">
+                        <h3 class="font-bold text-slate-800 text-sm mb-3 flex items-center gap-2">
+                            <i class="fas fa-school text-blue-500"></i>
+                            Sinflar reytingi
+                        </h3>
+                        <div id="dashboardClassRankings" class="space-y-2.5">
+                            <div class="skeleton h-10 w-full"></div>
+                            <div class="skeleton h-10 w-full"></div>
+                        </div>
+                    </div>
+                    <div class="border border-slate-100 rounded-2xl p-4 bg-slate-50/50">
+                        <h3 class="font-bold text-slate-800 text-sm mb-3 flex items-center gap-2">
+                            <i class="fas fa-medal text-amber-500"></i>
+                            Eng yaxshi o'quvchilar (Top 5)
+                        </h3>
+                        <div id="dashboardTopStudents" class="space-y-2.5">
+                            <div class="skeleton h-10 w-full"></div>
+                            <div class="skeleton h-10 w-full"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Monthly stack archive table -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden mb-6">
+                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                    <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                        <i class="fas fa-layer-group text-indigo-500 text-sm"></i>
+                        Oylik imtihonlar arxivi (Stack)
+                    </h3>
+                    <span class="text-xs text-slate-400">Oy ustiga bosing — nominatsiyalarni ko'rish</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-100">
+                                <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Oy</th>
+                                <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">Topshirishlar</th>
+                                <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">O'rtacha ball</th>
+                                <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">O'tish</th>
+                                <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Eng yaxshi sinf</th>
+                                <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Eng past sinf</th>
+                                <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Eng yaxshi o'quvchi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dashboardMonthlyStack" class="divide-y divide-slate-100">
+                            <tr><td colspan="7" class="px-5 py-8 text-center text-slate-400 text-sm">Yuklanmoqda...</td></tr>
+                        </tbody>
+                    </table>
                 </div>
             </div>
 
@@ -299,23 +384,7 @@
                     <i class="fas fa-plus"></i>Talaba qo'shish
                 </button>
             </div>
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-                <div class="overflow-x-auto">
-                    <table class="min-w-full">
-                        <thead>
-                            <tr class="border-b border-slate-100 bg-slate-50">
-                                <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Ism / Login</th>
-                                <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide hidden md:table-cell">Fanlar</th>
-                                <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Holat</th>
-                                <th class="px-5 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">Amallar</th>
-                            </tr>
-                        </thead>
-                        <tbody id="usersTableBody" class="divide-y divide-slate-100">
-                            <tr><td colspan="4" class="px-5 py-8 text-center text-slate-400 text-sm">Yuklanmoqda...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            <div id="usersTableBody" class="space-y-3"></div>
         </section>
 
         <!-- ── Blocked Users Section ──────────────────── -->
@@ -354,6 +423,13 @@
             <!-- Filter bar -->
             <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 mb-4">
                 <div class="flex flex-wrap items-end gap-3">
+                    <div class="flex-1 min-w-[150px]">
+                        <label class="block text-xs font-semibold text-slate-500 mb-1.5">Oy (Oylik stack)</label>
+                        <select id="resultsMonthFilter"
+                            class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="all">Barcha oylar</option>
+                        </select>
+                    </div>
                     <div class="flex-1 min-w-[150px]">
                         <label class="block text-xs font-semibold text-slate-500 mb-1.5">Sinf bo'yicha</label>
                         <input type="text" id="resultsClassFilter" placeholder="7-A"
@@ -406,7 +482,13 @@
         <!-- ── Reports Section ────────────────────────── -->
         <section id="section-reports" class="hidden">
             <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
-                <h3 class="font-bold text-slate-800 mb-4">Test hisobotlari</h3>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <h3 class="font-bold text-slate-800">Test hisobotlari</h3>
+                    <select id="reportsMonthFilter" onchange="loadReports()"
+                        class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="all">Barcha oylar</option>
+                    </select>
+                </div>
                 <div id="reportsList">
                     <div class="text-center py-10 text-slate-500">
                         <i class="fas fa-chart-bar text-3xl text-slate-300 mb-3"></i>
@@ -418,7 +500,7 @@
 
         <section id="section-export" class="hidden">
           <div class="export-card"><div class="export-heading"><div><span class="export-eyebrow">PDF HISOBOT</span><h2>Natijalarni eksport qilish</h2></div><span class="export-icon">PDF</span></div>
-          <div class="export-controls"><label>Sinf<select id="export-class"><option value="*">Barcha sinflar</option></select></label><button id="export-refresh" type="button">Yangilash</button></div>
+          <div class="export-controls"><label>Oy<select id="export-month"><option value="*">Barcha oylar</option></select></label><label>Sinf<select id="export-class"><option value="*">Barcha sinflar</option></select></label><button id="export-refresh" type="button">Yangilash</button></div>
           <div class="export-subject-heading"><strong>Fanlar</strong><label><input id="export-all" type="checkbox" checked> Barcha fanlar</label></div>
           <div id="export-subjects" class="export-subjects"></div>
           <div class="export-actions"><span class="export-format">PDF · Sinflar bo‘yicha</span><button id="export-download" type="button" disabled>PDF yuklab olish</button></div>
@@ -523,6 +605,20 @@
                         <label class="block text-sm font-semibold text-slate-700 mb-1.5">Vaqt chegarasi (daqiqa) *</label>
                         <input type="number" id="subjectTimeLimit" required min="1" placeholder="60"
                             class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Imtihon oyi (Stack)</label>
+                        <input type="month" id="subjectExamMonth"
+                            class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div class="col-span-2">
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                            Deadline kuni
+                            <span class="text-slate-400 font-normal text-xs ml-1">— shu kun oxirigacha imtihon ochiq bo'ladi</span>
+                        </label>
+                        <input type="date" id="subjectExamDeadline"
+                            class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <p class="text-xs text-slate-400 mt-1">Deadline o'tgach imtihon avtomatik «Tugagan» deb belgilanadi. Bo'sh qoldirilsa muddatsiz ochiq turadi.</p>
                     </div>
                     <div class="col-span-2">
                         <label class="block text-sm font-semibold text-slate-700 mb-1.5">
@@ -653,6 +749,47 @@
             </button>
         </div>
         <div id="reportContent" class="overflow-y-auto flex-1 p-6"></div>
+    </div>
+</div>
+
+<!-- Reopen Subject Exam Modal -->
+<div id="reopenSubjectModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+        <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+            <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                <i class="fas fa-rotate text-emerald-600"></i>Imtihonni qayta ochish
+            </h2>
+            <button onclick="closeReopenModal()" class="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <form id="reopenSubjectForm" class="p-6 space-y-4">
+            <input type="hidden" id="reopenSubjectId">
+            <div class="bg-blue-50 border border-blue-100 rounded-xl p-3.5 text-xs text-blue-800 space-y-1">
+                <p class="font-bold text-sm text-slate-800" id="reopenSubjectTitle"></p>
+                <p id="reopenCycleInfo" class="text-blue-700"></p>
+                <p class="text-slate-600 pt-1">Avvalgi natijalar oylik stackda saqlanib qoladi. Yangi deadline muddati ichida o'quvchilar ushbu fandan qayta imtihon topshira oladi.</p>
+            </div>
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Yangi imtihon oyi (Stack) *</label>
+                <input type="month" id="reopenExamMonth" required
+                    class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Yangi deadline kuni *</label>
+                <input type="date" id="reopenExamDeadline" required
+                    class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <p class="text-xs text-slate-400 mt-1">Belgilangan kun 23:59 gacha imtihon ochiq holatda turadi.</p>
+            </div>
+            <div class="flex justify-end gap-3 pt-2 border-t border-slate-100">
+                <button type="button" onclick="closeReopenModal()"
+                    class="px-4 py-2 text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium transition">Bekor</button>
+                <button type="submit" id="reopenSubmitBtn"
+                    class="px-4 py-2 text-sm text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg font-semibold transition flex items-center gap-1.5">
+                    <i class="fas fa-play text-xs"></i>Qayta ochish
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 

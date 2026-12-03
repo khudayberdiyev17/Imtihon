@@ -18,6 +18,11 @@ const subjectSchema = new mongoose.Schema({
   },
   questions: [questionSchema],
   isActive: { type: Boolean, default: true },
+  examMonth: { type: String, default: null },
+  examCycle: { type: Number, default: 1, min: 1 },
+  examOpenedAt: { type: Date, default: Date.now },
+  examDeadline: { type: Date, default: null },
+  examClosedManually: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
 });

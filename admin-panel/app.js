@@ -7,7 +7,63 @@ let currentUser = null;
 let allUsers = [];
 let allBlocked = [];
 let allResults = [];
+let allSubjects = [];
+let selectedDashboardMonth = 'all';
 let adminWs = null;
+
+const UZ_MONTHS = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
+
+function formatMonthLabel(ym) {
+    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || '—';
+    const [y, m] = ym.split('-');
+    const idx = parseInt(m, 10) - 1;
+    return `${UZ_MONTHS[idx] || m} ${y}`;
+}
+
+function getCurrentYearMonth() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function toDateInputValue(dateLike) {
+    if (!dateLike) return '';
+    const d = new Date(dateLike);
+    if (Number.isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+function formatDeadlineBadge(deadlineLike) {
+    if (!deadlineLike) return '';
+    const d = new Date(deadlineLike);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('uz-UZ');
+}
+
+function getDeadlineCountdownText(deadlineLike) {
+    if (!deadlineLike) return 'Muddatsiz';
+    const d = new Date(deadlineLike);
+    if (Number.isNaN(d.getTime())) return '';
+    const diffMs = d.getTime() - Date.now();
+    if (diffMs <= 0) return 'Muddati tugagan';
+    const days = Math.floor(diffMs / 86400000);
+    if (days === 0) return 'Bugun tugaydi';
+    if (days === 1) return '1 kun qoldi';
+    return `${days} kun qoldi`;
+}
+
+function syncMonthSelects(months = []) {
+    ['dashboardMonthFilter', 'resultsMonthFilter', 'reportsMonthFilter'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const prev = el.value || 'all';
+        el.innerHTML = '<option value="all">Barcha oylar</option>' +
+            months.map(m => `<option value="${escHtml(m)}">${escHtml(formatMonthLabel(m))} (${escHtml(m)})</option>`).join('');
+        el.value = months.includes(prev) ? prev : 'all';
+    });
+}
 
 // ── Init ─────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
@@ -348,23 +404,50 @@ function togglePasswordVisibility(inputId, btn) {
 }
 
 // ── Dashboard ────────────────────────────────────────────
-async function loadDashboardData() {
+function onDashboardMonthChange(month) {
+    selectedDashboardMonth = month || 'all';
+    loadDashboardData(selectedDashboardMonth);
+}
+
+async function loadDashboardData(month = selectedDashboardMonth) {
+    selectedDashboardMonth = month || 'all';
     try {
-        const [usersRes, subjectsRes, resultsRes] = await Promise.all([
-            apiFetch('/users'),
-            apiFetch('/subjects/admin'),
-            apiFetch('/users/results')
+        const qs = selectedDashboardMonth && selectedDashboardMonth !== 'all'
+            ? `?month=${encodeURIComponent(selectedDashboardMonth)}`
+            : '';
+        const [statsRes, blockedRes] = await Promise.all([
+            apiFetch(`/users/dashboard-stats${qs}`),
+            apiFetch('/users/blocked')
         ]);
-        const users    = await usersRes.json();
-        const subjects = await subjectsRes.json();
-        const results  = resultsRes.ok ? await resultsRes.json() : [];
+        const stats   = await statsRes.json();
+        const blocked = blockedRes.ok ? await blockedRes.json() : [];
 
-        animateCount('totalStudents', users.length);
-        animateCount('totalSubjects', subjects.length);
+        syncMonthSelects(stats.availableMonths || []);
+        const dashFilter = document.getElementById('dashboardMonthFilter');
+        if (dashFilter) dashFilter.value = stats.selectedMonth || 'all';
 
-        const blocked = users.filter(u => u.status === 'blocked');
-        animateCount('blockedCount', blocked.length);
-        animateCount('testsCompleted', results.length);
+        const ov = stats.overview || {};
+        animateCount('totalStudents', ov.totalStudents || 0);
+        animateCount('totalSubjects', ov.totalSubjects || 0);
+        animateCount('blockedCount', ov.blockedCount || 0);
+        animateCount('testsCompleted', ov.totalSessions || 0);
+
+        const openMeta = document.getElementById('openSubjectsMeta');
+        if (openMeta) {
+            openMeta.textContent = `${ov.openSubjectsCount || 0} ochiq · ${ov.endedSubjectsCount || 0} tugagan`;
+        }
+        const avgMeta = document.getElementById('dashboardAvgMeta');
+        if (avgMeta) {
+            avgMeta.textContent = ov.totalSessions
+                ? `O'rtacha: ${ov.avgScore || 0}% · ${ov.passRate || 0}% o'tdi`
+                : 'Hali natijalar yo\'q';
+        }
+        const scopeDesc = document.getElementById('dashboardScopeDesc');
+        if (scopeDesc) {
+            scopeDesc.textContent = stats.selectedMonth && stats.selectedMonth !== 'all'
+                ? `${formatMonthLabel(stats.selectedMonth)} oyi statistikasi (${ov.uniqueStudents || 0} nafar o'quvchi, ${ov.totalSessions || 0} ta topshirish)`
+                : `Barcha oylar kesimidagi umumiy statistika (${(stats.availableMonths || []).length} ta oy stacki)`;
+        }
 
         const badge = document.getElementById('blockedBadge');
         if (blocked.length > 0) {
@@ -373,6 +456,11 @@ async function loadDashboardData() {
         } else {
             badge.classList.add('hidden');
         }
+
+        renderDashboardNominations(stats);
+        renderClassRankings(stats.classRankings || []);
+        renderTopStudents(stats.topStudents || []);
+        renderMonthlyStackTable(stats.monthsStack || [], stats.selectedMonth || 'all');
 
         const activity = document.getElementById('recentActivity');
         if (blocked.length > 0) {
@@ -386,7 +474,7 @@ async function loadDashboardData() {
                         </div>
                         <div>
                             <p class="text-sm font-semibold text-slate-800">${escHtml(name)}</p>
-                            <p class="text-xs text-slate-500 font-mono">${escHtml(u.username)}</p>
+                            <p class="text-xs text-slate-500 font-mono">${escHtml(u.username)}${u.className ? ' · ' + escHtml(u.className) : ''}</p>
                         </div>
                     </div>
                     <span class="text-xs text-slate-400 flex-shrink-0 ml-2">
@@ -402,6 +490,247 @@ async function loadDashboardData() {
             showToast('Dashboard ma\'lumotlarini yuklashda xato', 'error');
         }
     }
+}
+
+function renderDashboardNominations(stats) {
+    const container = document.getElementById('dashboardNominations');
+    if (!container) return;
+    const nom = stats.nominations || {};
+    const scopeLabel = stats.selectedMonth && stats.selectedMonth !== 'all'
+        ? formatMonthLabel(stats.selectedMonth)
+        : 'Barcha oylar';
+
+    const card = ({ icon, iconBg, iconColor, border, bg, title, main, sub, badge }) => `
+        <div class="rounded-2xl border ${border} ${bg} p-4 flex flex-col justify-between gap-2">
+            <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl ${iconBg} ${iconColor} flex items-center justify-center flex-shrink-0">
+                        <i class="fas ${icon} text-sm"></i>
+                    </div>
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">${escHtml(title)}</p>
+                        <p class="text-base font-bold text-slate-800 leading-tight mt-0.5">${escHtml(main)}</p>
+                    </div>
+                </div>
+                ${badge ? `<span class="text-xs font-bold px-2 py-0.5 rounded-full bg-white/80 text-slate-700 border border-slate-200 flex-shrink-0">${escHtml(badge)}</span>` : ''}
+            </div>
+            <p class="text-xs text-slate-600">${escHtml(sub)}</p>
+        </div>`;
+
+    const cards = [
+        nom.bestMonth
+            ? card({
+                icon: 'fa-calendar-check', iconBg: 'bg-indigo-100', iconColor: 'text-indigo-600',
+                border: 'border-indigo-100', bg: 'bg-indigo-50/60',
+                title: 'Eng yaxshi oy',
+                main: formatMonthLabel(nom.bestMonth.month),
+                badge: `${nom.bestMonth.avgScore}%`,
+                sub: `O'tish: ${nom.bestMonth.passRate}% · ${nom.bestMonth.totalSessions} ta imtihon · ${nom.bestMonth.uniqueStudents} o'quvchi`
+            })
+            : card({
+                icon: 'fa-calendar-check', iconBg: 'bg-slate-100', iconColor: 'text-slate-400',
+                border: 'border-slate-200', bg: 'bg-slate-50',
+                title: 'Eng yaxshi oy', main: 'Ma\'lumot yo\'q',
+                sub: 'Imtihon natijalari yig\'ilganda ko\'rinadi'
+            }),
+
+        nom.bestClass
+            ? card({
+                icon: 'fa-trophy', iconBg: 'bg-emerald-100', iconColor: 'text-emerald-600',
+                border: 'border-emerald-100', bg: 'bg-emerald-50/60',
+                title: `Eng yaxshi sinf (${scopeLabel})`,
+                main: nom.bestClass.className,
+                badge: `${nom.bestClass.avgScore}%`,
+                sub: `O'tish darajasi: ${nom.bestClass.passRate}% · ${nom.bestClass.studentCount} nafar o'quvchi`
+            })
+            : card({
+                icon: 'fa-trophy', iconBg: 'bg-slate-100', iconColor: 'text-slate-400',
+                border: 'border-slate-200', bg: 'bg-slate-50',
+                title: `Eng yaxshi sinf (${scopeLabel})`, main: 'Ma\'lumot yo\'q',
+                sub: 'Sinflar bo\'yicha natija hali yo\'q'
+            }),
+
+        nom.worstClass
+            ? card({
+                icon: 'fa-triangle-exclamation', iconBg: 'bg-rose-100', iconColor: 'text-rose-600',
+                border: 'border-rose-100', bg: 'bg-rose-50/60',
+                title: `Eng past natijali sinf (${scopeLabel})`,
+                main: nom.worstClass.className,
+                badge: `${nom.worstClass.avgScore}%`,
+                sub: `O'tish darajasi: ${nom.worstClass.passRate}% · ${nom.worstClass.studentCount} nafar o'quvchi`
+            })
+            : card({
+                icon: 'fa-triangle-exclamation', iconBg: 'bg-slate-100', iconColor: 'text-slate-400',
+                border: 'border-slate-200', bg: 'bg-slate-50',
+                title: `Eng past natijali sinf (${scopeLabel})`,
+                main: nom.bestClass ? 'Taqqoslash uchun 2+ sinf kerak' : 'Ma\'lumot yo\'q',
+                sub: 'Kamida 2 ta sinf natija topshirganda aniqlanadi'
+            }),
+
+        nom.topStudent
+            ? card({
+                icon: 'fa-star', iconBg: 'bg-amber-100', iconColor: 'text-amber-600',
+                border: 'border-amber-100', bg: 'bg-amber-50/60',
+                title: `Eng yaxshi o'quvchi (${scopeLabel})`,
+                main: nom.topStudent.name,
+                badge: `${nom.topStudent.avgScore}%`,
+                sub: `${nom.topStudent.className} · ${nom.topStudent.passedCount}/${nom.topStudent.sessionsCount} ta fandan o'tdi`
+            })
+            : card({
+                icon: 'fa-star', iconBg: 'bg-slate-100', iconColor: 'text-slate-400',
+                border: 'border-slate-200', bg: 'bg-slate-50',
+                title: `Eng yaxshi o'quvchi (${scopeLabel})`, main: 'Ma\'lumot yo\'q',
+                sub: 'O\'quvchilar natijalari hali yo\'q'
+            }),
+
+        nom.mostActiveClass
+            ? card({
+                icon: 'fa-fire', iconBg: 'bg-blue-100', iconColor: 'text-blue-600',
+                border: 'border-blue-100', bg: 'bg-blue-50/60',
+                title: `Eng faol sinf (${scopeLabel})`,
+                main: nom.mostActiveClass.className,
+                badge: `${nom.mostActiveClass.sessionsCount} ta test`,
+                sub: `${nom.mostActiveClass.studentCount} o'quvchi qatnashgan · O'rtacha ${nom.mostActiveClass.avgScore}%`
+            })
+            : card({
+                icon: 'fa-fire', iconBg: 'bg-slate-100', iconColor: 'text-slate-400',
+                border: 'border-slate-200', bg: 'bg-slate-50',
+                title: `Eng faol sinf (${scopeLabel})`, main: 'Ma\'lumot yo\'q',
+                sub: 'Topshirilgan testlar yo\'q'
+            }),
+
+        nom.bestSubject
+            ? card({
+                icon: 'fa-book-open', iconBg: 'bg-violet-100', iconColor: 'text-violet-600',
+                border: 'border-violet-100', bg: 'bg-violet-50/60',
+                title: `Fanlar reytingi (${scopeLabel})`,
+                main: `${nom.bestSubject.name} (${nom.bestSubject.avgScore}%)`,
+                badge: `${nom.bestSubject.sessionsCount} ta`,
+                sub: nom.hardestSubject
+                    ? `Eng qiyin fan: ${nom.hardestSubject.name} (${nom.hardestSubject.avgScore}%)`
+                    : `O'tish ko'rsatkichi: ${nom.bestSubject.passRate}%`
+            })
+            : card({
+                icon: 'fa-book-open', iconBg: 'bg-slate-100', iconColor: 'text-slate-400',
+                border: 'border-slate-200', bg: 'bg-slate-50',
+                title: `Fanlar reytingi (${scopeLabel})`, main: 'Ma\'lumot yo\'q',
+                sub: 'Fanlar bo\'yicha tahlil hali yo\'q'
+            })
+    ];
+
+    container.innerHTML = cards.join('');
+}
+
+function renderClassRankings(classes) {
+    const el = document.getElementById('dashboardClassRankings');
+    if (!el) return;
+    if (!classes.length) {
+        el.innerHTML = '<p class="text-slate-400 text-sm text-center py-6">Sinflar bo\'yicha ma\'lumot yo\'q</p>';
+        return;
+    }
+    el.innerHTML = classes.map((c, idx) => {
+        const isFirst = idx === 0;
+        const isLast = classes.length >= 2 && idx === classes.length - 1;
+        const barColor = isFirst ? 'bg-emerald-500' : isLast ? 'bg-rose-400' : 'bg-blue-500';
+        return `
+        <div class="bg-white rounded-xl p-3 border border-slate-100">
+            <div class="flex items-center justify-between text-xs mb-1.5">
+                <div class="flex items-center gap-2">
+                    <span class="w-5 h-5 rounded-md ${isFirst ? 'bg-emerald-100 text-emerald-700' : isLast ? 'bg-rose-100 text-rose-600' : 'bg-slate-100 text-slate-600'} font-bold flex items-center justify-center text-[11px]">${idx + 1}</span>
+                    <span class="font-bold text-slate-800">${escHtml(c.className)}</span>
+                    <span class="text-slate-400">${c.studentCount} o'quvchi · ${c.sessionsCount} test</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-slate-500">O'tish: ${c.passRate}%</span>
+                    <span class="font-bold ${c.avgScore >= 60 ? 'text-emerald-600' : 'text-rose-600'}">${c.avgScore}%</span>
+                </div>
+            </div>
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full ${barColor} rounded-full transition-all" style="width:${Math.min(100, c.avgScore)}%"></div>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function renderTopStudents(students) {
+    const el = document.getElementById('dashboardTopStudents');
+    if (!el) return;
+    if (!students.length) {
+        el.innerHTML = '<p class="text-slate-400 text-sm text-center py-6">O\'quvchilar natijalari hali yo\'q</p>';
+        return;
+    }
+    el.innerHTML = students.slice(0, 5).map((st, idx) => {
+        const medalColors = ['bg-amber-100 text-amber-700', 'bg-slate-200 text-slate-700', 'bg-orange-100 text-orange-700'];
+        const badgeCls = medalColors[idx] || 'bg-blue-50 text-blue-600';
+        return `
+        <div class="bg-white rounded-xl px-3.5 py-2.5 border border-slate-100 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="w-6 h-6 rounded-full ${badgeCls} font-bold text-xs flex items-center justify-center flex-shrink-0">${idx + 1}</span>
+                <div class="min-w-0">
+                    <p class="text-sm font-semibold text-slate-800 truncate">${escHtml(st.name)}</p>
+                    <p class="text-xs text-slate-400">${escHtml(st.className)} · ${st.passedCount}/${st.sessionsCount} o'tdi</p>
+                </div>
+            </div>
+            <div class="text-right flex-shrink-0">
+                <p class="text-sm font-bold text-emerald-600">${st.avgScore}%</p>
+                <p class="text-[11px] text-slate-400">${st.totalCorrect}/${st.totalQuestions}</p>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function renderMonthlyStackTable(monthsStack, selectedMonth) {
+    const tbody = document.getElementById('dashboardMonthlyStack');
+    if (!tbody) return;
+    if (!monthsStack.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="px-5 py-8 text-center text-slate-400 text-sm">
+            Hali oylik imtihon natijalari yig'ilmagan</td></tr>`;
+        return;
+    }
+    tbody.innerHTML = monthsStack.map(m => {
+        const active = selectedMonth === m.month;
+        return `
+        <tr onclick="onDashboardMonthChange('${escHtml(m.month)}')"
+            class="cursor-pointer transition ${active ? 'bg-blue-50/80' : 'hover:bg-slate-50'}">
+            <td class="px-5 py-3.5">
+                <div class="flex items-center gap-2">
+                    <span class="font-semibold text-sm ${active ? 'text-blue-700' : 'text-slate-800'}">${escHtml(formatMonthLabel(m.month))}</span>
+                    <span class="text-xs font-mono text-slate-400">${escHtml(m.month)}</span>
+                </div>
+            </td>
+            <td class="px-5 py-3.5 text-center text-sm text-slate-600">
+                <span class="font-semibold">${m.totalSessions}</span>
+                <span class="text-xs text-slate-400 block">${m.uniqueStudents} o'quvchi</span>
+            </td>
+            <td class="px-5 py-3.5 text-center">
+                <span class="text-sm font-bold ${m.avgScore >= 60 ? 'text-emerald-600' : 'text-rose-600'}">${m.avgScore}%</span>
+            </td>
+            <td class="px-5 py-3.5 text-center">
+                <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${m.passRate >= 60 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                    ${m.passRate}%
+                </span>
+            </td>
+            <td class="px-5 py-3.5 text-sm">
+                ${m.bestClass
+                    ? `<span class="font-semibold text-emerald-700">${escHtml(m.bestClass.className)}</span> <span class="text-xs text-slate-400">(${m.bestClass.avgScore}%)</span>`
+                    : '<span class="text-slate-400">—</span>'}
+            </td>
+            <td class="px-5 py-3.5 text-sm">
+                ${m.worstClass
+                    ? `<span class="font-semibold text-rose-600">${escHtml(m.worstClass.className)}</span> <span class="text-xs text-slate-400">(${m.worstClass.avgScore}%)</span>`
+                    : '<span class="text-slate-400">—</span>'}
+            </td>
+            <td class="px-5 py-3.5 text-sm">
+                ${m.topStudent
+                    ? `<span class="font-semibold text-slate-800">${escHtml(stTruncate(m.topStudent.name, 22))}</span> <span class="text-xs text-amber-600 font-semibold">(${m.topStudent.avgScore}%)</span>`
+                    : '<span class="text-slate-400">—</span>'}
+            </td>
+        </tr>`;
+    }).join('');
+}
+
+function stTruncate(str, max) {
+    return str.length > max ? str.slice(0, max - 1) + '…' : str;
 }
 
 function animateCount(id, target) {
@@ -425,6 +754,7 @@ async function loadSubjects() {
     try {
         const res      = await apiFetch('/subjects/admin');
         const subjects = await res.json();
+        allSubjects    = subjects;
 
         document.getElementById('subjectsCount').textContent = `${subjects.length} ta fan`;
 
@@ -435,13 +765,45 @@ async function loadSubjects() {
             return;
         }
 
-        container.innerHTML = subjects.map(s => `
-            <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 flex flex-col gap-3 hover:shadow-md transition">
+        container.innerHTML = subjects.map(s => {
+            const isEnded = s.examStatus === 'ended';
+            const hasDeadline = Boolean(s.examDeadline);
+            const countdown = getDeadlineCountdownText(s.examDeadline);
+            const statusBadge = isEnded
+                ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700 whitespace-nowrap">
+                       <i class="fas fa-flag-checkered text-[9px]"></i>Tugagan
+                   </span>`
+                : hasDeadline
+                    ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 whitespace-nowrap">
+                           <i class="fas fa-door-open text-[9px]"></i>Ochiq · ${escHtml(countdown)}
+                       </span>`
+                    : `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-700 whitespace-nowrap">
+                           <i class="fas fa-infinity text-[9px]"></i>Ochiq
+                       </span>`;
+
+            const monthLabel = s.examMonth ? formatMonthLabel(s.examMonth) : '—';
+            const deadlineText = hasDeadline ? `${formatDeadlineBadge(s.examDeadline)} gacha` : 'Muddatsiz';
+
+            return `
+            <div class="bg-white rounded-2xl border ${isEnded ? 'border-rose-200/80' : 'border-slate-100'} shadow-sm p-5 flex flex-col gap-3 hover:shadow-md transition">
                 <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <h3 class="font-bold text-slate-800">${escHtml(s.name)}</h3>
+                    <div class="min-w-0">
+                        <h3 class="font-bold text-slate-800 truncate">${escHtml(s.name)}</h3>
                         <p class="text-slate-500 text-xs mt-0.5 line-clamp-2">${escHtml(s.description || 'Tavsif yo\'q')}</p>
                     </div>
+                    ${statusBadge}
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 bg-slate-50 rounded-xl px-3 py-2">
+                    <span class="flex items-center gap-1 font-medium">
+                        <i class="fas fa-calendar-days text-indigo-400"></i>${escHtml(monthLabel)} · #${s.examCycle || 1}
+                    </span>
+                    <span class="text-slate-300">|</span>
+                    <span class="flex items-center gap-1 ${isEnded ? 'text-rose-600 font-semibold' : ''}">
+                        <i class="fas fa-hourglass-end ${isEnded ? 'text-rose-400' : 'text-slate-400'}"></i>${escHtml(deadlineText)}
+                    </span>
+                    <span class="ml-auto text-slate-500 font-medium" title="Ushbu bosqichda topshirganlar">
+                        ${s.completedCurrentCycle || 0} ta topshirdi
+                    </span>
                 </div>
                 <div class="flex gap-3 text-xs text-slate-500 mt-auto flex-wrap">
                     <span class="flex items-center gap-1">
@@ -458,18 +820,27 @@ async function loadSubjects() {
                         }
                     </span>
                 </div>
-                <div class="flex gap-2 pt-1 border-t border-slate-100">
+                <div class="flex gap-2 pt-2 border-t border-slate-100">
                     <button onclick="editSubject('${s._id}')"
                         class="flex-1 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 py-1.5 rounded-lg transition flex items-center justify-center gap-1">
                         <i class="fas fa-pen-to-square"></i>Tahrirlash
                     </button>
-                    <button onclick="deleteSubject('${s._id}', '${escHtml(s.name)}')"
-                        class="flex-1 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 py-1.5 rounded-lg transition flex items-center justify-center gap-1">
-                        <i class="fas fa-trash"></i>O'chirish
+                    <button onclick="openReopenModal('${s._id}')" title="Yangi oylik bosqich va deadline bilan qayta ochish"
+                        class="flex-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 py-1.5 rounded-lg transition flex items-center justify-center gap-1">
+                        <i class="fas fa-rotate"></i>Qayta ochish
+                    </button>
+                    ${!isEnded ? `
+                    <button onclick="closeSubjectExam('${s._id}', '${escHtml(s.name)}')" title="Imtihonni tugagan deb belgilash"
+                        class="px-2.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 py-1.5 rounded-lg transition flex items-center justify-center">
+                        <i class="fas fa-lock"></i>
+                    </button>` : ''}
+                    <button onclick="deleteSubject('${s._id}', '${escHtml(s.name)}')" title="O'chirish"
+                        class="px-2.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 py-1.5 rounded-lg transition flex items-center justify-center">
+                        <i class="fas fa-trash"></i>
                     </button>
                 </div>
-            </div>
-        `).join('');
+            </div>`;
+        }).join('');
     } catch (err) {
         if (err.message !== 'Unauthorized') showToast('Fanlarni yuklashda xato', 'error');
     }
@@ -480,7 +851,11 @@ function openSubjectModal() {
     document.getElementById('subjectId').value = '';
     document.getElementById('subjectModalTitle').textContent = 'Fan qo\'shish';
     document.getElementById('questionsContainer').innerHTML = '';
-    // Reset threshold to defaults
+    // Default month & threshold
+    const monthEl = document.getElementById('subjectExamMonth');
+    const deadlineEl = document.getElementById('subjectExamDeadline');
+    if (monthEl) monthEl.value = getCurrentYearMonth();
+    if (deadlineEl) deadlineEl.value = '';
     const typeEl = document.getElementById('subjectThresholdType');
     const valEl  = document.getElementById('subjectThresholdValue');
     if (typeEl) typeEl.value = 'percent';
@@ -796,6 +1171,8 @@ document.getElementById('subjectForm')?.addEventListener('submit', async (e) => 
     const name           = document.getElementById('subjectName').value;
     const description    = document.getElementById('subjectDescription').value;
     const timeLimit      = parseInt(document.getElementById('subjectTimeLimit').value);
+    const examMonth      = document.getElementById('subjectExamMonth')?.value || '';
+    const examDeadline   = document.getElementById('subjectExamDeadline')?.value || '';
     const thresholdType  = document.getElementById('subjectThresholdType')?.value  || 'percent';
     const thresholdValue = parseInt(document.getElementById('subjectThresholdValue')?.value) || 60;
 
@@ -821,6 +1198,8 @@ document.getElementById('subjectForm')?.addEventListener('submit', async (e) => 
         const method = subjectId ? 'PUT' : 'POST';
         const res    = await apiFetch(url, { method, body: JSON.stringify({
             name, description, totalTimeLimit: timeLimit,
+            examMonth: examMonth || undefined,
+            examDeadline: examDeadline || null,
             passingThreshold: { thresholdType, thresholdValue },
             questions
         }) });
@@ -841,6 +1220,7 @@ async function editSubject(id) {
     try {
         const res      = await apiFetch('/subjects/admin');
         const subjects = await res.json();
+        allSubjects    = subjects;
         const s        = subjects.find(x => x._id === id);
         if (!s) return;
 
@@ -848,6 +1228,8 @@ async function editSubject(id) {
         document.getElementById('subjectName').value        = s.name;
         document.getElementById('subjectDescription').value = s.description || '';
         document.getElementById('subjectTimeLimit').value   = s.totalTimeLimit;
+        document.getElementById('subjectExamMonth').value   = s.examMonth || getCurrentYearMonth();
+        document.getElementById('subjectExamDeadline').value = toDateInputValue(s.examDeadline);
         document.getElementById('subjectModalTitle').textContent = 'Fanni tahrirlash';
 
         // Threshold
@@ -880,6 +1262,68 @@ async function deleteSubject(id, name) {
     });
 }
 
+function openReopenModal(id) {
+    const s = allSubjects.find(x => x._id === id);
+    if (!s) return;
+    document.getElementById('reopenSubjectId').value = s._id;
+    document.getElementById('reopenSubjectTitle').textContent = s.name;
+    document.getElementById('reopenCycleInfo').textContent =
+        `Joriy: ${formatMonthLabel(s.examMonth || getCurrentYearMonth())} · #${s.examCycle || 1}-bosqich (${s.completedCurrentCycle || 0} ta topshirgan)`;
+
+    const nextDate = new Date(Date.now() + 7 * 86400000);
+    document.getElementById('reopenExamDeadline').value = toDateInputValue(nextDate);
+    document.getElementById('reopenExamDeadline').min = toDateInputValue(new Date());
+    document.getElementById('reopenExamMonth').value = getCurrentYearMonth();
+    document.getElementById('reopenSubjectModal').classList.remove('hidden');
+}
+
+function closeReopenModal() {
+    document.getElementById('reopenSubjectModal').classList.add('hidden');
+}
+
+document.getElementById('reopenSubjectForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('reopenSubjectId').value;
+    const examMonth = document.getElementById('reopenExamMonth').value;
+    const examDeadline = document.getElementById('reopenExamDeadline').value;
+    const btn = document.getElementById('reopenSubmitBtn');
+    if (!examDeadline) {
+        showToast('Yangi deadline kunini tanlang', 'warning');
+        return;
+    }
+
+    btn.disabled = true;
+    try {
+        const res = await apiFetch(`/subjects/${id}/reopen`, {
+            method: 'POST',
+            body: JSON.stringify({ examMonth, examDeadline })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Qayta ochishda xato');
+        closeReopenModal();
+        loadSubjects();
+        showToast(`"${data.name}" #${data.examCycle}-bosqich uchun qayta ochildi`, 'success');
+    } catch (err) {
+        if (err.message !== 'Unauthorized') showToast(err.message, 'error');
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+async function closeSubjectExam(id, name) {
+    showConfirm(`"${name}" fani bo'yicha joriy imtihonni hozir tugagan deb belgilaysizmi?`, async () => {
+        try {
+            const res = await apiFetch(`/subjects/${id}/close`, { method: 'POST' });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Yopishda xato');
+            loadSubjects();
+            showToast(`"${name}" tugagan deb belgilandi`, 'warning');
+        } catch (err) {
+            if (err.message !== 'Unauthorized') showToast(err.message, 'error');
+        }
+    });
+}
+
 // ── Users ────────────────────────────────────────────────
 async function loadUsers() {
     const tbody = document.getElementById('usersTableBody');
@@ -895,13 +1339,41 @@ async function loadUsers() {
     }
 }
 
+const expandedUserClasses = new Set();
 function renderUsers(users) {
-    const tbody = document.getElementById('usersTableBody');
-    if (users.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="4" class="px-5 py-8 text-center text-slate-400 text-sm">Foydalanuvchilar topilmadi</td></tr>`;
-        return;
+    const container = document.getElementById('usersTableBody');
+    container.replaceChildren();
+    if (!users.length) {container.textContent = 'Foydalanuvchilar topilmadi';return;}
+    const groups = new Map();
+    for (const user of users) {
+        const name = (user.className || '').trim() || 'Sinf belgilanmagan';
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(user);
     }
-    tbody.innerHTML = users.map(u => {
+    const searching = Boolean(document.getElementById('userSearch').value.trim());
+    for (const [name, members] of [...groups].sort(([a],[b])=>a.localeCompare(b, 'uz', {numeric:true}))) {
+        const details = document.createElement('details');
+        details.className = 'user-class-group bg-white border border-slate-200 rounded-xl overflow-hidden';
+        details.open = searching || expandedUserClasses.has(name);
+        const summary = document.createElement('summary');
+        summary.className = 'cursor-pointer px-5 py-4 font-semibold text-slate-800';
+        summary.textContent = `${name} · ${members.length} o‘quvchi`;
+        details.appendChild(summary);
+        const body = document.createElement('div');body.className = 'overflow-x-auto';
+        body.innerHTML = `<table class="min-w-full"><thead><tr class="bg-slate-50 border-y border-slate-100">
+          <th class="px-5 py-3 text-left text-xs text-slate-500">ISM / ID</th>
+          <th class="px-5 py-3 text-left text-xs text-slate-500 hidden md:table-cell">FANLAR</th>
+          <th class="px-5 py-3 text-left text-xs text-slate-500">HOLAT</th>
+          <th class="px-5 py-3 text-right text-xs text-slate-500">AMALLAR</th>
+        </tr></thead><tbody class="divide-y divide-slate-100">${renderUserRows(members)}</tbody></table>`;
+        details.appendChild(body);container.appendChild(details);
+        details.addEventListener('toggle', () => {
+            if (!searching) {if (details.open) expandedUserClasses.add(name);else expandedUserClasses.delete(name);}
+        });
+    }
+}
+function renderUserRows(users) {
+    return users.map(u => {
         const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ');
         const subjects = (u.subjects || []).join(', ') || '—';
         return `
@@ -1228,9 +1700,19 @@ async function loadReports() {
     </div>`;
 
     try {
+        const monthFilterEl = document.getElementById('reportsMonthFilter');
+        const selectedMonth = monthFilterEl?.value || 'all';
         const res  = await apiFetch('/users/results');
         if (!res.ok) throw new Error('Yuklab bo\'lmadi');
-        const rows = await res.json();
+        const allRows = await res.json();
+        const months = [...new Set(allRows.map(r => r.examMonth).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+        if (monthFilterEl) {
+            monthFilterEl.innerHTML = '<option value="all">Barcha oylar</option>' +
+                months.map(m => `<option value="${escHtml(m)}">${escHtml(formatMonthLabel(m))} (${escHtml(m)})</option>`).join('');
+            monthFilterEl.value = months.includes(selectedMonth) ? selectedMonth : 'all';
+        }
+        const activeMonth = monthFilterEl?.value || 'all';
+        const rows = activeMonth !== 'all' ? allRows.filter(r => r.examMonth === activeMonth) : allRows;
 
         if (!rows.length) {
             container.innerHTML = `<div class="text-center py-14 text-slate-400">
@@ -1561,7 +2043,7 @@ function closeReportModal() {
 }
 
 // ── Exam Results ─────────────────────────────────────────
-async function loadExamResults(className, status) {
+async function loadExamResults(className, status, month) {
     const tbody = document.getElementById('resultsTableBody');
     if (!tbody) return;
     tbody.innerHTML = `<tr><td colspan="5" class="px-5 py-8 text-center text-slate-400 text-sm">
@@ -1569,14 +2051,21 @@ async function loadExamResults(className, status) {
 
     const cls = className ?? document.getElementById('resultsClassFilter')?.value.trim() ?? '';
     const st  = status  ?? document.getElementById('resultsStatusFilter')?.value ?? '';
+    const mEl = document.getElementById('resultsMonthFilter');
+    const mVal = month ?? mEl?.value ?? 'all';
 
     const params = new URLSearchParams();
     if (cls) params.set('className', cls);
     if (st)  params.set('status', st);
+    if (mVal && mVal !== 'all') params.set('month', mVal);
 
     try {
         const res  = await apiFetch(`/users/results${params.toString() ? '?' + params : ''}`);
         allResults = await res.json();
+        if (mEl && mEl.options.length <= 1 && (!mVal || mVal === 'all')) {
+            const months = [...new Set(allResults.map(r => r.examMonth).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+            if (months.length) syncMonthSelects(months);
+        }
         renderResults(allResults);
 
         // Clear badge once viewed
@@ -1590,11 +2079,13 @@ async function loadExamResults(className, status) {
 function applyResultsFilter() {
     const cls = document.getElementById('resultsClassFilter')?.value.trim();
     const st  = document.getElementById('resultsStatusFilter')?.value;
+    const m   = document.getElementById('resultsMonthFilter')?.value || 'all';
 
     // Show active filter label
     const labelEl = document.getElementById('resultsFilterLabel');
     if (labelEl) {
         const parts = [];
+        if (m && m !== 'all') parts.push(`Oy: ${formatMonthLabel(m)}`);
         if (cls) parts.push(`Sinf: "${cls}"`);
         if (st === 'passed') parts.push("O'tganlar");
         if (st === 'failed') parts.push("O'tmaganlar");
@@ -1606,17 +2097,19 @@ function applyResultsFilter() {
         }
     }
 
-    loadExamResults(cls, st);
+    loadExamResults(cls, st, m);
 }
 
 function clearResultsFilter() {
     const clsEl = document.getElementById('resultsClassFilter');
     const stEl  = document.getElementById('resultsStatusFilter');
+    const mEl   = document.getElementById('resultsMonthFilter');
     const labelEl = document.getElementById('resultsFilterLabel');
     if (clsEl)   clsEl.value = '';
     if (stEl)    stEl.value  = '';
+    if (mEl)     mEl.value   = 'all';
     if (labelEl) labelEl.classList.add('hidden');
-    loadExamResults('', '');
+    loadExamResults('', '', 'all');
 }
 
 function renderResults(rows) {
@@ -1686,6 +2179,7 @@ function renderResults(rows) {
             id="detail-row-${safeUid}">
             <td class="pl-14 pr-5 py-2.5">
                 <span class="text-sm font-medium text-blue-700">${escHtml(s.subject || '—')}</span>
+                ${s.examMonth ? `<span class="ml-2 inline-block px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 text-[10px] font-medium">${escHtml(formatMonthLabel(s.examMonth))} · #${s.examCycle || 1}</span>` : ''}
             </td>
             <td class="px-5 py-2.5 text-center">
                 <span class="text-sm font-bold ${passed ? 'text-emerald-600' : 'text-red-500'}">${score}%</span>

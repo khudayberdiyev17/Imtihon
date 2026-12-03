@@ -6,6 +6,40 @@ const TestSession = require('../models/TestSession');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { authenticateAdmin, generateToken } = require('../middleware/auth');
+const { getSessionMonth, buildMonthlyStats } = require('../utils/examCycle');
+
+// Dashboard monthly statistics, stack history, and nominations (admin only)
+router.get('/dashboard-stats', authenticateAdmin, async (req, res) => {
+  try {
+    const Subject = require('../models/Subject');
+    const selectedMonth = typeof req.query.month === 'string' && req.query.month.trim()
+      ? req.query.month.trim()
+      : 'all';
+
+    const [totalStudents, blockedCount, subjects, sessions] = await Promise.all([
+      User.countDocuments({ role: 'student' }),
+      User.countDocuments({ role: 'student', status: 'blocked' }),
+      Subject.find({}).select('name examDeadline examMonth examCycle examOpenedAt examClosedManually createdAt').lean(),
+      TestSession.find({ status: 'completed' })
+        .select('userId subjectId subjectName examMonth examCycle score correctAnswers totalQuestions passed completedAt endTime startTime')
+        .populate('userId', 'firstName lastName username className')
+        .populate('subjectId', 'name passingThreshold')
+        .lean()
+    ]);
+
+    const stats = buildMonthlyStats(sessions, {
+      selectedMonth,
+      subjects,
+      totalStudents,
+      blockedCount
+    });
+
+    res.json(stats);
+  } catch (error) {
+    console.error('Dashboard stats error:', error);
+    res.status(500).json({ error: 'Statistikani yuklab bo\'lmadi' });
+  }
+});
 
 // Compact export data: no passwords, images, drafts or answer keys.
 router.get('/export', authenticateAdmin, async (req, res) => {
@@ -13,15 +47,23 @@ router.get('/export', authenticateAdmin, async (req, res) => {
     const Subject = require('../models/Subject');
     const classes = await User.distinct('className', {role:'student'});
     const subjects = await Subject.aggregate([{$project:{name:1, questionCount:{$size:{$ifNull:['$questions',[]]}}}},{$sort:{name:1}}]);
-    if (req.query.metadata === '1') return res.json({classes:classes.sort(), subjects});
+    if (req.query.metadata === '1') {
+      const completedDocs = await TestSession.find({status:'completed'}).select('examMonth completedAt endTime startTime').lean();
+      const months = [...new Set(completedDocs.map(d => getSessionMonth(d)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+      return res.json({classes:classes.sort(), subjects, months});
+    }
     const filter = {role:'student'};
     if (typeof req.query.className === 'string') filter.className = req.query.className;
     const students = await User.find(filter).select('firstName lastName username className').sort({lastName:1,firstName:1,_id:1}).lean();
     const ids = typeof req.query.subjectIds === 'string' ? req.query.subjectIds.split(',') : subjects.map(s=>String(s._id));
     const selected = subjects.filter(s=>ids.includes(String(s._id)));
     if (!selected.length) return res.status(400).json({error:'Kamida bitta fan tanlang'});
-    const results = await TestSession.find({status:'completed',userId:{$in:students.map(s=>s._id)},subjectId:{$in:selected.map(s=>s._id)}})
-      .select('userId subjectId totalQuestions correctAnswers score completedAt').sort({completedAt:-1,_id:-1}).lean();
+    let results = await TestSession.find({status:'completed',userId:{$in:students.map(s=>s._id)},subjectId:{$in:selected.map(s=>s._id)}})
+      .select('userId subjectId examMonth examCycle totalQuestions correctAnswers score completedAt endTime startTime').sort({completedAt:-1,_id:-1}).lean();
+    const monthFilter = typeof req.query.month === 'string' ? req.query.month.trim() : '';
+    if (monthFilter && monthFilter !== '*' && monthFilter !== 'all') {
+      results = results.filter(r => getSessionMonth(r) === monthFilter);
+    }
     res.json({students,subjects:selected,results});
   } catch(e) { console.error('Export error:',e);res.status(500).json({error:'Export ma’lumotlarini yuklab bo‘lmadi'}); }
 });
@@ -172,11 +214,20 @@ router.put('/:id', authenticateAdmin, async (req, res) => {
 router.delete('/results/:sessionId', authenticateAdmin, async (req,res) => {
   try {
     if (!/^[a-f0-9]{24}$/i.test(req.params.sessionId)) return res.status(400).json({error:'Invalid session ID'});
-    const session = await TestSession.findById(req.params.sessionId).select('userId subjectId status').lean();
+    const session = await TestSession.findById(req.params.sessionId).select('userId subjectId status examCycle').lean();
     if (!session) return res.status(404).json({error:'Result not found'});
     if (session.status !== 'completed') return res.status(409).json({error:'Only completed results can be deleted'});
-    // Clear all completed attempts for this student/subject so retaking is possible.
-    const deleted = await TestSession.deleteMany({userId:session.userId,subjectId:session.subjectId,status:'completed'});
+    const cycle = session.examCycle || 1;
+    // Clear completed attempt only for this exam cycle so historical monthly stacks stay intact.
+    const deleted = await TestSession.deleteMany({
+      userId: session.userId,
+      subjectId: session.subjectId,
+      status: 'completed',
+      $or: [
+        { examCycle: cycle },
+        ...(cycle === 1 ? [{ examCycle: { $exists: false } }, { examCycle: null }] : [])
+      ]
+    });
     res.json({message:'Result deleted; subject can be retaken',deleted:deleted.deletedCount});
   } catch(e) {console.error('Delete result error:',e);res.status(500).json({error:'Failed to delete result'});}
 });
@@ -357,7 +408,7 @@ router.put('/:id/block', authenticateAdmin, async (req, res) => {
 // ── Barcha imtihon natijalari (admin) — filtrlar bilan ────────────────────
 router.get('/results', authenticateAdmin, async (req, res) => {
   try {
-    const { className, status } = req.query;
+    const { className, status, month } = req.query;
 
     let sessions = await TestSession.find({ status: 'completed' }).select('-draftAnswers -detailedResults -questionOrder -optionMappings -answers')
       .populate('userId',    'username firstName lastName className')
@@ -375,13 +426,15 @@ router.get('/results', authenticateAdmin, async (req, res) => {
       return {
         id:             s._id,
         student:        s.userId,
-        subject:        s.subjectId?.name || '—',
+        subject:        s.subjectId?.name || s.subjectName || 'Arxiv',
+        examMonth:      getSessionMonth(s),
+        examCycle:      s.examCycle || 1,
         score:          s.score,
         correctAnswers: s.correctAnswers,
         wrongAnswers:   s.wrongAnswers,
         totalQuestions: s.totalQuestions,
         passed,
-        completedAt:    s.completedAt || s.endTime
+        completedAt:    s.completedAt || s.endTime || s.startTime
       };
     });
 
@@ -391,6 +444,7 @@ router.get('/results', authenticateAdmin, async (req, res) => {
     }
     if (status === 'passed') rows = rows.filter(r =>  r.passed);
     if (status === 'failed') rows = rows.filter(r => !r.passed);
+    if (month && month !== 'all') rows = rows.filter(r => r.examMonth === month);
 
     res.json(rows);
   } catch (err) {

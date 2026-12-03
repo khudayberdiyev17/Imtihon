@@ -6,6 +6,8 @@ body.light-mode { --surface: #fff; --bg-0: #f5f6f8; --border: #e2e6ed; --text-3:
 .card, .subject-card, body.light-mode .subject-card { background: var(--surface); box-shadow: 0 2px 8px #00000005; border-radius: 16px; }
 .subject-card::before, .subject-card::after { display: none; }
 .subject-card:hover, body.light-mode .subject-card:hover { background: var(--surface); box-shadow: none; transform: none; border-color: var(--accent); }
+.subject-card.ended, body.light-mode .subject-card.ended { opacity: 0.78; cursor: default; }
+.subject-card.completed:hover, .subject-card.ended:hover, body.light-mode .subject-card.completed:hover, body.light-mode .subject-card.ended:hover { border-color: var(--border); }
 .btn, .btn-finish-exam { border-radius: 9px; box-shadow: none; }
 .btn-primary:hover, .btn-danger:hover, .btn-finish-exam:hover { box-shadow: none; transform: none; }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }

@@ -361,16 +361,17 @@ function renderSubjects(subjects) {
 
   // Subtitle
   const completed = subjects.filter(s => s.isCompleted).length;
-  const remaining = subjects.length - completed;
+  const ended     = subjects.filter(s => !s.isCompleted && s.examStatus === 'ended').length;
+  const remaining = subjects.length - completed - ended;
   let sub = '';
   const fn = (S.user.firstName || '').trim();
   if (fn) sub = `${fn}   ·   `;
   sub += remaining > 0
-    ? `${subjects.length} ta fan  ·  ${completed} ta bajarildi`
-    : `Barcha ${subjects.length} ta fan topshirildi 🎉`;
+    ? `${subjects.length} ta fan  ·  ${completed} ta bajarildi${ended ? `  ·  ${ended} ta tugagan` : ''}`
+    : `Barcha ${subjects.length} ta fan yakunlandi 🎉`;
   $('subjects-subtitle').textContent = sub;
 
-  // "Finish exam" button — only visible when ALL subjects completed
+  // "Finish exam" button — visible when no open uncompleted subjects remain
   const finishBtn = $('btn-finish-exam');
   if (finishBtn) {
     const allDone = subjects.length > 0 && remaining === 0;
@@ -381,18 +382,26 @@ function renderSubjects(subjects) {
     const c       = colorForName(subj.name);
     const initial = subj.name.charAt(0).toUpperCase();
     const done    = subj.isCompleted;
+    const isEnded = !done && subj.examStatus === 'ended';
     const score   = done && subj.completedData ? subj.completedData.score : null;
+    const deadlineText = subj.examDeadline
+      ? new Date(subj.examDeadline).toLocaleDateString('uz-UZ')
+      : null;
 
     const card = document.createElement('div');
-    card.className = `subject-card${done ? ' completed' : ''}`;
+    card.className = `subject-card${done ? ' completed' : isEnded ? ' ended' : ''}`;
     card.style.setProperty('--card-color', c.fg);
 
     const badge = done
       ? `<span class="card-badge badge-done">${score != null ? `✓  ${score}%` : '✓ Topshirildi'}</span>`
-      : `<span class="badge-arrow">›</span>`;
+      : isEnded
+        ? `<span class="card-badge badge-ended">⌛ Tugagan</span>`
+        : `<span class="badge-arrow">›</span>`;
 
     const qCount = subj.questionCount > 0
       ? `<span class="card-stat">📋 ${subj.questionCount} savol</span>` : '';
+    const deadlineChip = !done && deadlineText
+      ? `<span class="card-stat">${isEnded ? `⌛ ${deadlineText}` : `📅 ${deadlineText} gacha`}</span>` : '';
 
     card.innerHTML = `
       <div class="card-top">
@@ -407,17 +416,22 @@ function renderSubjects(subjects) {
       <div class="card-stats">
         ${qCount}
         <span class="card-stat">⏱ ${subj.totalTimeLimit} daqiqa</span>
-        ${done ? '<span class="card-done-hint" style="margin-left:auto">Qayta topshirib bo\'lmaydi</span>' : ''}
+        ${deadlineChip}
+        ${done ? '<span class="card-done-hint" style="margin-left:auto">Topshirilgan</span>' : ''}
+        ${isEnded ? '<span class="card-ended-hint" style="margin-left:auto">Muddati tugagan</span>' : ''}
       </div>`;
 
-    if (!done) {
+    if (!done && !isEnded) {
       card.addEventListener('click', () =>
         startTest(subj.id, subj.name, subj.totalTimeLimit));
+    } else if (isEnded) {
+      card.addEventListener('click', () =>
+        toast('Bu fan bo\'yicha imtihon muddati tugagan.', 'error'));
     }
 
     // Threshold chip
     const thr = subj.passingThreshold;
-    if (thr && !done) {
+    if (thr && !done && !isEnded) {
       const thrEl   = document.createElement('span');
       thrEl.className = 'card-stat card-stat--pass';
       thrEl.textContent = thr.thresholdType === 'count'

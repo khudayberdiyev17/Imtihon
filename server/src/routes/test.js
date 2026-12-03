@@ -5,21 +5,31 @@ const TestSession = require('../models/TestSession');
 const User = require('../models/User');
 const BlockLog = require('../models/BlockLog');
 const { authenticateStudent } = require('../middleware/auth');
+const examCycleUtil = require('../utils/examCycle');
 
 // Global map to track active test sessions (in-memory for real-time tracking)
 // Key: userId, Value: { subjectId, startTime, lastHeartbeat, timeoutHandle, ... }
 const activeSessions = new Map();
 const starting = new Set();
-const violationReasons = new Set(['windows_key', 'forbidden_shortcut', 'focus_lost', 'window_minimized', 'window_closed', 'guard_stopped']);
+const violationReasons = new Set(['keyboard_attempt', 'windows_key', 'forbidden_shortcut', 'focus_lost', 'window_minimized', 'window_closed', 'guard_stopped']);
 router.post('/violation', authenticateStudent, async (req, res) => {
-  const {sessionId, reason} = req.body;
+  const {sessionId, reason, eventId} = req.body;
   if (!/^[a-f0-9]{24}$/i.test(sessionId || '') || !violationReasons.has(reason)) {
     return res.status(400).json({error: 'Invalid violation'});
   }
   const userId = String(req.userId);
+  if (reason === 'keyboard_attempt' && !/^[a-f0-9-]{36}$/i.test(eventId || ''))
+    return res.status(400).json({error: 'Invalid event ID'});
   try {
-    const session = await TestSession.findOne({_id: sessionId, userId, status: 'active'}).lean();
+    let session = await TestSession.findOne({_id: sessionId, userId, status: 'active'}).lean();
     if (!session) return res.status(409).json({error: 'No matching active session'});
+    if (reason === 'keyboard_attempt') {
+      session = await TestSession.findOneAndUpdate({_id: sessionId, userId, status: 'active', 'keyboardAttempts.2': {$exists:false}},
+        {$addToSet: {keyboardAttempts: eventId}}, {new:true}).lean() || session;
+      const count = session.keyboardAttempts?.length || 0;
+      req.app.locals.wsServer?.broadcastAdmins({type:'proctor_warning', userId, reason, count, at:new Date().toISOString()});
+      if (count < 3) return res.json({success:true, blocked:false, count});
+    }
     const blockedAt = new Date();
     const changed = await User.findOneAndUpdate({_id: userId, status: {$ne: 'blocked'}}, {
       $set: {status: 'blocked', blockReason: 'excessive_keys', blockedAt}
@@ -32,7 +42,7 @@ router.post('/violation', authenticateStudent, async (req, res) => {
     const message = {type: 'blocked', reason: 'excessive_keys', message: 'Imtihon qoidasi buzildi. Adminga murojaat qiling.'};
     req.app.locals.wsServer?.broadcast(userId, message);
     req.app.locals.wsServer?.broadcastAdmins({type: 'user_blocked', userId, reason, at: blockedAt.toISOString()});
-    return res.json({success: true});
+    return res.json({success: true, blocked:true});
   } catch (error) {
     console.error('Violation report failed:', error);
     return res.status(500).json({error: 'Violation report failed'});
@@ -119,7 +129,8 @@ router.get('/questions', async (req, res) => {
     if (activeSessions.has(userId)) {
       const existingSession = activeSessions.get(userId);
       if (existingSession.subjectId !== subjectId) return res.status(409).json({error:'Another exam is active'});
-      return res.json({sessionId:existingSession.testSessionId, subjectId, subjectName:existingSession.snapshot.name, questions:existingSession.questions, answers:existingSession.answers, startTime:existingSession.startTime, remainingTime:Math.max(0, existingSession.totalTimeLimit-(Date.now()-existingSession.startTime)), totalTimeLimit:existingSession.totalTimeLimit/60000, passingThreshold:existingSession.snapshot.passingThreshold});
+      const stored = await TestSession.findById(existingSession.testSessionId).select('keyboardAttempts').lean();
+      return res.json({keyboardAttemptCount:stored?.keyboardAttempts?.length || 0, sessionId:existingSession.testSessionId, subjectId, subjectName:existingSession.snapshot.name, questions:existingSession.questions, answers:existingSession.answers, startTime:existingSession.startTime, remainingTime:Math.max(0, existingSession.totalTimeLimit-(Date.now()-existingSession.startTime)), totalTimeLimit:existingSession.totalTimeLimit/60000, passingThreshold:existingSession.snapshot.passingThreshold});
     }
 
     // Check if there's an unfinished session in DB
@@ -147,17 +158,35 @@ router.get('/questions', async (req, res) => {
       return res.status(403).json({ error: 'This subject is currently inactive' });
     }
 
-    // Check if user already completed this subject
+    const examInfo = examCycleUtil.getSubjectExamStatus
+      ? examCycleUtil.getSubjectExamStatus(subject)
+      : { isEnded: false, examCycle: subject.examCycle || 1, examMonth: subject.examMonth || null };
+
+    if (examInfo.isEnded) {
+      return res.status(403).json({
+        error: 'Exam deadline has passed',
+        message: 'Ushbu fan bo\'yicha imtihon muddati tugagan. Qayta ochish uchun adminga murojaat qiling.'
+      });
+    }
+
+    const currentCycle = examInfo.examCycle || 1;
+    const examMonth = examInfo.examMonth || (examCycleUtil.getYearMonth ? examCycleUtil.getYearMonth(new Date()) : null);
+
+    // Check if user already completed this subject in the current cycle
     const completedSession = await TestSession.findOne({
       userId: req.userId,
       subjectId,
-      status: 'completed'
+      status: 'completed',
+      $or: [
+        { examCycle: currentCycle },
+        ...(currentCycle === 1 ? [{ examCycle: { $exists: false } }, { examCycle: null }] : [])
+      ]
     });
 
     if (completedSession) {
       return res.status(403).json({ 
         error: 'Subject already completed',
-        message: 'You have already completed this subject.'
+        message: 'Siz ushbu bosqichdagi imtihonni allaqachon topshirgansiz.'
       });
     }
 
@@ -174,6 +203,9 @@ router.get('/questions', async (req, res) => {
     const testSession = new TestSession({
       userId: req.userId,
       subjectId: subject._id,
+      subjectName: subject.name,
+      examMonth,
+      examCycle: currentCycle,
       totalQuestions: subject.questions.length,
       status: 'active',
       snapshot: subject.toObject(), questionOrder, optionMappings,
@@ -187,6 +219,9 @@ router.get('/questions', async (req, res) => {
     const sessionData = {
       snapshot: subject.toObject(), answers: [],
       subjectId: subject._id.toString(),
+      subjectName: subject.name,
+      examMonth,
+      examCycle: currentCycle,
       testSessionId: testSession._id.toString(),
       startTime: Date.now(),
       lastHeartbeat: Date.now(),
@@ -283,6 +318,8 @@ router.post('/submit', authenticateStudent, async (req, res) => {
         wrongAnswers:   result.wrongAnswers,
         totalQuestions: result.totalQuestions,
         passed:         result.passed,
+        subjectName:    session.snapshot?.name || session.subjectName || '',
+        examMonth:      session.examMonth || null,
         completedAt:    new Date().toISOString()
       });
     }
@@ -407,6 +444,9 @@ async function submitTest(userId, reason, answers = []) {
     testSession.status         = 'completed';
     testSession.detailedResults = detailedResults;
     testSession.passed = passed;
+    if (!testSession.subjectName && subject.name) testSession.subjectName = subject.name;
+    if (!testSession.examMonth && session.examMonth) testSession.examMonth = session.examMonth;
+    if (!testSession.examCycle && session.examCycle) testSession.examCycle = session.examCycle;
     await testSession.save();
   }
 
@@ -511,7 +551,7 @@ router.restoreSessions = async () => {
       const q = doc.snapshot.questions[original];
       return {text:q.text, options:doc.optionMappings[i].map(j=>q.options[j]), imageBase64:q.imageBase64, timeLimit:q.timeLimit};
     });
-    const data = {testSessionId:String(doc._id), subjectId:String(doc.subjectId), snapshot:doc.snapshot, questionOrder:doc.questionOrder, optionMappings:doc.optionMappings, questions, answers:doc.draftAnswers || [], startTime:+doc.startTime, totalTimeLimit:+doc.deadline - +doc.startTime, lastHeartbeat:Date.now()};
+    const data = {testSessionId:String(doc._id), subjectId:String(doc.subjectId), subjectName:doc.subjectName || doc.snapshot?.name, examMonth:doc.examMonth, examCycle:doc.examCycle, snapshot:doc.snapshot, questionOrder:doc.questionOrder, optionMappings:doc.optionMappings, questions, answers:doc.draftAnswers || [], startTime:+doc.startTime, totalTimeLimit:+doc.deadline - +doc.startTime, lastHeartbeat:Date.now()};
     activeSessions.set(String(doc.userId), data);
     data.timeoutHandle = setTimeout(()=>handleTestTimeout(String(doc.userId)), Math.max(0, +doc.deadline-Date.now()));
   }
