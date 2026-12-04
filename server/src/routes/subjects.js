@@ -1,60 +1,99 @@
 const express = require('express');
 const router = express.Router();
 const Subject = require('../models/Subject');
+const MonthlyStack = require('../models/MonthlyStack');
 const TestSession = require('../models/TestSession');
 const { authenticateStudent, authenticateAdmin } = require('../middleware/auth');
 const { subjectFetchLimiter } = require('../middleware/rateLimiter');
-const {
-  parseDeadlineDate,
-  normalizeExamMonth,
-  getSubjectExamStatus
-} = require('../utils/examCycle');
+const { getStackStatus } = require('../utils/examCycle');
 
-function enrichAdminSubject(subj, statsMap = {}) {
-  const plain = typeof subj.toObject === 'function' ? subj.toObject() : subj;
-  const info = getSubjectExamStatus(plain);
-  const id = String(plain._id);
-  const counts = statsMap[id] || { current: 0, total: 0 };
-  return {
-    ...plain,
-    examStatus: info.status,
-    isExpired: info.isExpired,
-    examDeadline: info.deadline,
-    examMonth: info.examMonth,
-    examCycle: info.examCycle,
-    completedCurrentCycle: counts.current,
-    completedTotal: counts.total
-  };
-}
-
-// Get all available subjects (for students)
+// Get all available subjects (for students) — governed by MonthlyStack if stacks exist
 router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
   try {
     const user = req.user;
-    
-    const subjects = await Subject.find({
+    const assignedSubjects = await Subject.find({
       isActive: true,
       name: { $in: user.subjects || [] }
-    }).select('name description totalTimeLimit passingThreshold questions._id examDeadline examMonth examCycle examOpenedAt examClosedManually createdAt').lean();
+    }).select('name description totalTimeLimit passingThreshold questions._id').lean();
 
-    // Check which subjects the user has already completed in the current cycle
+    const active = require('./test').activeSessions.get(String(user._id));
+    const stacks = await MonthlyStack.find({}).sort({ createdAt: -1 }).lean();
+
+    if (stacks.length > 0) {
+      const assignedMap = new Map(assignedSubjects.map(s => [String(s._id), s]));
+      const now = new Date();
+      let targetStack = null;
+      let fallbackEndedStack = null;
+
+      for (const stk of stacks) {
+        const hasMatch = (stk.subjects || []).some(sid => assignedMap.has(String(sid)));
+        if (!hasMatch) continue;
+        const st = getStackStatus(stk, now);
+        if (!st.isEnded) {
+          targetStack = stk;
+          break;
+        }
+        if (!fallbackEndedStack) fallbackEndedStack = stk;
+      }
+
+      targetStack = targetStack || fallbackEndedStack;
+      if (!targetStack) return res.json([]);
+
+      const stackInfo = getStackStatus(targetStack, now);
+      const completedSessions = await TestSession.find({
+        userId: user._id,
+        stackId: targetStack._id,
+        status: 'completed'
+      }).select('subjectId score correctAnswers totalQuestions completedAt examMonth').sort({ completedAt: -1 }).lean();
+
+      const completedMap = new Map(completedSessions.map(s => [String(s.subjectId), s]));
+      const stackSubjects = (targetStack.subjects || [])
+        .map(sid => assignedMap.get(String(sid)))
+        .filter(Boolean);
+
+      const result = stackSubjects.map(subject => {
+        const subjectId = String(subject._id);
+        const completedData = completedMap.get(subjectId) || null;
+        return {
+          id: subjectId,
+          stackId: String(targetStack._id),
+          stackTitle: targetStack.title || '',
+          name: subject.name,
+          description: subject.description,
+          totalTimeLimit: subject.totalTimeLimit,
+          remainingTime: active?.subjectId === subjectId ? Math.max(0, active.totalTimeLimit - (Date.now() - active.startTime)) : null,
+          passingThreshold: subject.passingThreshold || { thresholdType: 'percent', thresholdValue: 60 },
+          questionCount: subject.questions ? subject.questions.length : 0,
+          isCompleted: Boolean(completedData),
+          completedData,
+          examStatus: stackInfo.status,
+          isExpired: stackInfo.isExpired,
+          examDeadline: stackInfo.deadline,
+          examMonth: stackInfo.month
+        };
+      });
+
+      return res.json(result);
+    }
+
+    // Legacy fallback when no MonthlyStack has been created yet
     const completedSessions = await TestSession.find({
       userId: user._id,
       status: 'completed'
-    }).select('subjectId score correctAnswers totalQuestions completedAt examCycle examMonth').sort({ completedAt: -1 });
+    }).select('subjectId score correctAnswers totalQuestions completedAt').sort({ completedAt: -1 }).lean();
 
-    const active = require('./test').activeSessions.get(String(user._id));
-    const now = new Date();
-    const result = subjects.map(subject => {
-      const subjectId = subject._id.toString();
-      const examInfo = getSubjectExamStatus(subject, now);
-      const currentCycle = examInfo.examCycle;
-      const completedData = completedSessions.find(
-        s => s.subjectId.toString() === subjectId && (s.examCycle || 1) === currentCycle
-      ) || null;
+    const completedMap = new Map();
+    for (const s of completedSessions) {
+      const k = String(s.subjectId);
+      if (!completedMap.has(k)) completedMap.set(k, s);
+    }
 
+    const result = assignedSubjects.map(subject => {
+      const subjectId = String(subject._id);
+      const completedData = completedMap.get(subjectId) || null;
       return {
         id: subjectId,
+        stackId: null,
         name: subject.name,
         description: subject.description,
         totalTimeLimit: subject.totalTimeLimit,
@@ -63,11 +102,10 @@ router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
         questionCount: subject.questions ? subject.questions.length : 0,
         isCompleted: Boolean(completedData),
         completedData,
-        examStatus: examInfo.status,
-        isExpired: examInfo.isExpired,
-        examDeadline: examInfo.deadline,
-        examMonth: examInfo.examMonth,
-        examCycle: currentCycle
+        examStatus: 'open',
+        isExpired: false,
+        examDeadline: null,
+        examMonth: null
       };
     });
 
@@ -81,47 +119,52 @@ router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
 // Get subjects for admin panel
 router.get('/admin', authenticateAdmin, async (req, res) => {
   try {
-    const [subjects, sessionCounts] = await Promise.all([
-      Subject.find({}).sort({ createdAt: -1 }),
+    const [subjects, stacks, sessionCounts] = await Promise.all([
+      Subject.find({}).sort({ createdAt: -1 }).lean(),
+      MonthlyStack.find({}).select('month title subjects deadlineAt closedManually').sort({ createdAt: -1 }).lean(),
       TestSession.aggregate([
         { $match: { status: 'completed' } },
-        { $group: { _id: { subjectId: '$subjectId', examCycle: { $ifNull: ['$examCycle', 1] } }, count: { $sum: 1 } } }
+        { $group: { _id: '$subjectId', count: { $sum: 1 } } }
       ])
     ]);
 
-    const statsMap = {};
-    const cycleBySubject = new Map(subjects.map(s => [String(s._id), s.examCycle || 1]));
-    for (const row of sessionCounts) {
-      const sid = String(row._id.subjectId);
-      if (!statsMap[sid]) statsMap[sid] = { current: 0, total: 0 };
-      statsMap[sid].total += row.count;
-      if (row._id.examCycle === (cycleBySubject.get(sid) || 1)) {
-        statsMap[sid].current += row.count;
+    const countMap = new Map(sessionCounts.map(r => [String(r._id), r.count]));
+    const stacksBySubject = new Map();
+    for (const stk of stacks) {
+      const info = getStackStatus(stk);
+      for (const sid of (stk.subjects || [])) {
+        const key = String(sid);
+        if (!stacksBySubject.has(key)) stacksBySubject.set(key, []);
+        stacksBySubject.get(key).push({
+          _id: stk._id,
+          month: stk.month,
+          title: stk.title || '',
+          status: info.status,
+          deadlineAt: info.deadline
+        });
       }
     }
 
-    res.json(subjects.map(s => enrichAdminSubject(s, statsMap)));
+    res.json(subjects.map(s => ({
+      ...s,
+      completedTotal: countMap.get(String(s._id)) || 0,
+      stacks: stacksBySubject.get(String(s._id)) || []
+    })));
   } catch (error) {
     console.error('Get subjects admin error:', error);
     res.status(500).json({ error: 'Failed to fetch subjects' });
   }
 });
 
-// Create a new subject (admin only)
+// Create a new subject (admin only), optionally attaching directly to a MonthlyStack
 router.post('/', authenticateAdmin, async (req, res) => {
   try {
-    const { name, description, totalTimeLimit, passingThreshold, questions, examDeadline, examMonth } = req.body;
+    const { name, description, totalTimeLimit, passingThreshold, questions, stackId } = req.body;
 
     if (!name || !totalTimeLimit) {
       return res.status(400).json({ error: 'Name and totalTimeLimit are required' });
     }
 
-    const parsedDeadline = parseDeadlineDate(examDeadline);
-    if (parsedDeadline === undefined) {
-      return res.status(400).json({ error: 'Deadline sanasi noto\'g\'ri formatda' });
-    }
-
-    // Validate questions if provided
     if (questions && questions.length > 0) {
       for (const q of questions) {
         if (!q.text || !q.options || q.options.length !== 4 || q.correctIndex === undefined) {
@@ -138,16 +181,19 @@ router.post('/', authenticateAdmin, async (req, res) => {
         thresholdType:  passingThreshold?.thresholdType  || 'percent',
         thresholdValue: passingThreshold?.thresholdValue != null ? passingThreshold.thresholdValue : 60
       },
-      questions: questions || [],
-      examDeadline: parsedDeadline,
-      examMonth: normalizeExamMonth(examMonth, parsedDeadline),
-      examCycle: 1,
-      examOpenedAt: new Date(),
-      examClosedManually: false
+      questions: questions || []
     });
 
     await subject.save();
-    res.status(201).json(enrichAdminSubject(subject));
+
+    if (stackId && /^[a-f0-9]{24}$/i.test(String(stackId))) {
+      await MonthlyStack.updateOne(
+        { _id: stackId },
+        { $addToSet: { subjects: subject._id }, $set: { updatedAt: new Date() } }
+      );
+    }
+
+    res.status(201).json(subject);
   } catch (error) {
     console.error('Create subject error:', error);
     if (error.code === 11000) {
@@ -161,7 +207,7 @@ router.post('/', authenticateAdmin, async (req, res) => {
 router.put('/:id', authenticateAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, description, totalTimeLimit, passingThreshold, questions, isActive, examDeadline, examMonth, examClosedManually } = req.body;
+    const { name, description, totalTimeLimit, passingThreshold, questions, isActive } = req.body;
 
     const subject = await Subject.findById(id);
     if (!subject) {
@@ -175,83 +221,14 @@ router.put('/:id', authenticateAdmin, async (req, res) => {
     if (questions) subject.questions = questions;
     if (isActive !== undefined) subject.isActive = isActive;
 
-    if (examDeadline !== undefined) {
-      const parsedDeadline = parseDeadlineDate(examDeadline);
-      if (parsedDeadline === undefined) {
-        return res.status(400).json({ error: 'Deadline sanasi noto\'g\'ri formatda' });
-      }
-      subject.examDeadline = parsedDeadline;
-      if (!parsedDeadline || parsedDeadline.getTime() > Date.now()) {
-        subject.examClosedManually = false;
-      }
-    }
-    if (examMonth !== undefined) {
-      subject.examMonth = normalizeExamMonth(examMonth, subject.examDeadline);
-    }
-    if (examClosedManually !== undefined) {
-      subject.examClosedManually = Boolean(examClosedManually);
-    }
-
     await subject.save();
-    res.json(enrichAdminSubject(subject));
+    res.json(subject);
   } catch (error) {
     console.error('Update subject error:', error);
     if (error.code === 11000) {
       return res.status(400).json({ error: 'Subject name already exists' });
     }
     res.status(500).json({ error: 'Failed to update subject' });
-  }
-});
-
-// Reopen a subject for a new exam cycle / monthly stack (admin only)
-router.post('/:id/reopen', authenticateAdmin, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { examDeadline, examMonth } = req.body;
-
-    const subject = await Subject.findById(id);
-    if (!subject) {
-      return res.status(404).json({ error: 'Subject not found' });
-    }
-
-    const parsedDeadline = parseDeadlineDate(examDeadline);
-    if (!parsedDeadline) {
-      return res.status(400).json({ error: 'Yangi deadline kuni kiritilishi shart' });
-    }
-    if (parsedDeadline.getTime() <= Date.now()) {
-      return res.status(400).json({ error: 'Deadline vaqti hozirgi vaqtdan keyin bo\'lishi kerak' });
-    }
-
-    subject.examCycle = (subject.examCycle || 1) + 1;
-    subject.examDeadline = parsedDeadline;
-    subject.examMonth = normalizeExamMonth(examMonth, parsedDeadline);
-    subject.examOpenedAt = new Date();
-    subject.examClosedManually = false;
-    subject.isActive = true;
-
-    await subject.save();
-    res.json(enrichAdminSubject(subject));
-  } catch (error) {
-    console.error('Reopen subject error:', error);
-    res.status(500).json({ error: 'Failed to reopen subject exam' });
-  }
-});
-
-// Close a subject's current exam cycle early (admin only)
-router.post('/:id/close', authenticateAdmin, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const subject = await Subject.findById(id);
-    if (!subject) {
-      return res.status(404).json({ error: 'Subject not found' });
-    }
-
-    subject.examClosedManually = true;
-    await subject.save();
-    res.json(enrichAdminSubject(subject));
-  } catch (error) {
-    console.error('Close subject error:', error);
-    res.status(500).json({ error: 'Failed to close subject exam' });
   }
 });
 
@@ -263,6 +240,7 @@ router.delete('/:id', authenticateAdmin, async (req, res) => {
     if (!subject) {
       return res.status(404).json({ error: 'Subject not found' });
     }
+    await MonthlyStack.updateMany({ subjects: subject._id }, { $pull: { subjects: subject._id } });
     res.json({ message: 'Subject deleted successfully' });
   } catch (error) {
     console.error('Delete subject error:', error);

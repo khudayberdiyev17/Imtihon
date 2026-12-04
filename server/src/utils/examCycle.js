@@ -22,16 +22,30 @@ function getYearMonth(input = new Date()) {
 }
 
 /**
- * Parse a deadline date/day input.
- * A plain 'YYYY-MM-DD' date becomes the end of that day (23:59:59.999) in school timezone.
+ * Parse a deadline date/time input.
+ * Supports:
+ *  - dateInput ('YYYY-MM-DD') + optional timeInput ('HH:MM', defaults to '23:59:59.999')
+ *  - 'YYYY-MM-DDTHH:MM' (interpreted in school timezone)
+ *  - full ISO timestamp
  */
-function parseDeadlineDate(input) {
+function parseDeadlineDate(input, timeInput = null) {
   if (input === null || input === undefined || input === '') return null;
   const str = String(input).trim();
+
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-    const parsed = new Date(`${str}T23:59:59.999${DEFAULT_TZ_OFFSET}`);
+    const timeStr = typeof timeInput === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(timeInput.trim())
+      ? (timeInput.trim().length === 5 ? `${timeInput.trim()}:00` : timeInput.trim())
+      : '23:59:59.999';
+    const parsed = new Date(`${str}T${timeStr}${DEFAULT_TZ_OFFSET}`);
     return Number.isNaN(parsed.getTime()) ? undefined : parsed;
   }
+
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(str)) {
+    const withSec = str.length === 16 ? `${str}:00` : str;
+    const parsed = new Date(`${withSec}${DEFAULT_TZ_OFFSET}`);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  }
+
   const parsed = new Date(str);
   return Number.isNaN(parsed.getTime()) ? undefined : parsed;
 }
@@ -48,7 +62,24 @@ function normalizeExamMonth(monthInput, deadlineDate = null, fallbackDate = new 
 }
 
 /**
- * Compute current open/ended status of a subject exam cycle.
+ * Compute current open/ended status of a monthly exam stack.
+ */
+function getStackStatus(stack, now = new Date()) {
+  const deadline = stack?.deadlineAt ? new Date(stack.deadlineAt) : null;
+  const validDeadline = deadline && !Number.isNaN(deadline.getTime()) ? deadline : null;
+  const isExpired = Boolean(validDeadline && now.getTime() > validDeadline.getTime());
+  const isEnded = Boolean(stack?.closedManually) || isExpired;
+  return {
+    status: isEnded ? 'ended' : 'open',
+    isEnded,
+    isExpired,
+    deadline: validDeadline,
+    month: stack?.month || getYearMonth(stack?.openedAt || stack?.createdAt || now)
+  };
+}
+
+/**
+ * Legacy helper kept for backward-compatibility with subject-level fallback.
  */
 function getSubjectExamStatus(subject, now = new Date()) {
   const deadline = subject?.examDeadline ? new Date(subject.examDeadline) : null;
@@ -90,7 +121,7 @@ function sortByScoreDesc(a, b) {
 /**
  * Aggregate completed sessions into monthly stacks, class/student rankings, and nominations.
  */
-function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], totalStudents = 0, blockedCount = 0 } = {}) {
+function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], stacks = [], totalStudents = 0, blockedCount = 0 } = {}) {
   const monthBuckets = new Map();
 
   for (const s of sessions) {
@@ -120,7 +151,6 @@ function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], tot
       const studentName = [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username || 'Noma\'lum';
       const subjectName = s.subjectId?.name || s.subjectName || 'Arxiv';
 
-      // Class aggregation
       if (!classMap.has(cls)) {
         classMap.set(cls, { className: cls, sessionsCount: 0, passedCount: 0, totalScore: 0, studentIds: new Set() });
       }
@@ -130,7 +160,6 @@ function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], tot
       cEntry.totalScore += score;
       cEntry.studentIds.add(uid);
 
-      // Student aggregation
       if (!studentMap.has(uid)) {
         studentMap.set(uid, {
           userId: uid,
@@ -151,7 +180,6 @@ function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], tot
       stEntry.totalCorrect += Number(s.correctAnswers) || 0;
       stEntry.totalQuestions += Number(s.totalQuestions) || 0;
 
-      // Subject aggregation
       if (!subjectMap.has(subjectName)) {
         subjectMap.set(subjectName, { name: subjectName, sessionsCount: 0, passedCount: 0, totalScore: 0 });
       }
@@ -264,23 +292,46 @@ function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], tot
   const activeSessions = isFilteredMonth ? monthBuckets.get(selectedMonth) : sessions.filter(s => s?.userId);
   const scopeSummary = summarizeBucket(isFilteredMonth ? selectedMonth : 'all', activeSessions);
 
-  // Subject deadline status overview
+  // Stack status overview (preferred) with fallback to subject status
   const now = new Date();
-  let openSubjectsCount = 0;
-  let endedSubjectsCount = 0;
-  const subjectStatuses = subjects.map(subj => {
-    const st = getSubjectExamStatus(subj, now);
-    if (st.isEnded) endedSubjectsCount++;
-    else openSubjectsCount++;
+  let openStacksCount = 0;
+  let endedStacksCount = 0;
+  const stackStatuses = stacks.map(stk => {
+    const st = getStackStatus(stk, now);
+    if (st.isEnded) endedStacksCount++;
+    else openStacksCount++;
     return {
-      id: subj._id,
-      name: subj.name,
+      id: stk._id,
+      month: st.month,
+      title: stk.title || '',
       status: st.status,
-      examDeadline: st.deadline,
-      examMonth: st.examMonth,
-      examCycle: st.examCycle
+      deadlineAt: st.deadline,
+      subjectCount: (stk.subjects || []).length
     };
   });
+
+  let openSubjectsCount = 0;
+  let endedSubjectsCount = 0;
+  if (stacks.length > 0) {
+    const openSubjIds = new Set();
+    const endedSubjIds = new Set();
+    for (const stk of stacks) {
+      const st = getStackStatus(stk, now);
+      for (const sid of (stk.subjects || [])) {
+        const key = String(sid._id || sid);
+        if (st.isEnded) endedSubjIds.add(key);
+        else openSubjIds.add(key);
+      }
+    }
+    openSubjectsCount = openSubjIds.size;
+    endedSubjectsCount = [...endedSubjIds].filter(id => !openSubjIds.has(id)).length;
+  } else {
+    for (const subj of subjects) {
+      const st = getSubjectExamStatus(subj, now);
+      if (st.isEnded) endedSubjectsCount++;
+      else openSubjectsCount++;
+    }
+  }
 
   return {
     selectedMonth: isFilteredMonth ? selectedMonth : 'all',
@@ -289,6 +340,9 @@ function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], tot
       totalStudents,
       blockedCount,
       totalSubjects: subjects.length,
+      totalStacks: stacks.length,
+      openStacksCount,
+      endedStacksCount,
       openSubjectsCount,
       endedSubjectsCount,
       totalSessions: scopeSummary.totalSessions,
@@ -312,7 +366,7 @@ function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], tot
     classRankings: scopeSummary.classRankings,
     topStudents: scopeSummary.topStudents,
     subjectRankings: scopeSummary.subjectRankings,
-    subjectStatuses
+    stackStatuses
   };
 }
 
@@ -320,6 +374,7 @@ module.exports = {
   getYearMonth,
   parseDeadlineDate,
   normalizeExamMonth,
+  getStackStatus,
   getSubjectExamStatus,
   getSessionMonth,
   buildMonthlyStats

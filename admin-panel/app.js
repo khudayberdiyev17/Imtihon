@@ -8,6 +8,8 @@ let allUsers = [];
 let allBlocked = [];
 let allResults = [];
 let allSubjects = [];
+let allStacks = [];
+let activeSubjectsTab = 'stacks';
 let selectedDashboardMonth = 'all';
 let adminWs = null;
 
@@ -35,11 +37,20 @@ function toDateInputValue(dateLike) {
     return `${y}-${m}-${day}`;
 }
 
+function toTimeInputValue(dateLike) {
+    if (!dateLike) return '23:59';
+    const d = new Date(dateLike);
+    if (Number.isNaN(d.getTime())) return '23:59';
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function formatDeadlineBadge(deadlineLike) {
     if (!deadlineLike) return '';
     const d = new Date(deadlineLike);
     if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleDateString('uz-UZ');
+    const datePart = `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+    const timePart = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    return `${datePart} · ${timePart}`;
 }
 
 function getDeadlineCountdownText(deadlineLike) {
@@ -48,10 +59,13 @@ function getDeadlineCountdownText(deadlineLike) {
     if (Number.isNaN(d.getTime())) return '';
     const diffMs = d.getTime() - Date.now();
     if (diffMs <= 0) return 'Muddati tugagan';
-    const days = Math.floor(diffMs / 86400000);
-    if (days === 0) return 'Bugun tugaydi';
-    if (days === 1) return '1 kun qoldi';
-    return `${days} kun qoldi`;
+    const totalMins = Math.floor(diffMs / 60000);
+    const days = Math.floor(totalMins / (60 * 24));
+    const hours = Math.floor((totalMins % (60 * 24)) / 60);
+    const mins = totalMins % 60;
+    if (days > 0) return hours > 0 ? `${days} kun ${hours} soat qoldi` : `${days} kun qoldi`;
+    if (hours > 0) return mins > 0 ? `${hours} soat ${mins} daq qoldi` : `${hours} soat qoldi`;
+    return `${Math.max(1, mins)} daqiqa qoldi`;
 }
 
 function syncMonthSelects(months = []) {
@@ -350,6 +364,7 @@ function showSection(section) {
         document.getElementById(`section-${s}`)?.classList.add('hidden');
         document.getElementById(`nav-${s}`)?.classList.remove('active');
     });
+    if (section !== 'subjects') document.getElementById('nav-monthly-stack')?.classList.remove('active');
     document.getElementById(`section-${section}`)?.classList.remove('hidden');
     document.getElementById(`nav-${section}`)?.classList.add('active');
 
@@ -434,7 +449,9 @@ async function loadDashboardData(month = selectedDashboardMonth) {
 
         const openMeta = document.getElementById('openSubjectsMeta');
         if (openMeta) {
-            openMeta.textContent = `${ov.openSubjectsCount || 0} ochiq · ${ov.endedSubjectsCount || 0} tugagan`;
+            openMeta.textContent = ov.totalStacks
+                ? `${ov.openStacksCount || 0} ochiq stack · ${ov.endedStacksCount || 0} tugagan`
+                : `${ov.openSubjectsCount || 0} ochiq · ${ov.endedSubjectsCount || 0} tugagan`;
         }
         const avgMeta = document.getElementById('dashboardAvgMeta');
         if (avgMeta) {
@@ -745,123 +762,277 @@ function animateCount(id, target) {
     }, 40);
 }
 
-// ── Subjects ─────────────────────────────────────────────
-async function loadSubjects() {
-    const container = document.getElementById('subjectsList');
-    container.innerHTML = [1,2,3].map(() =>
-        `<div class="skeleton h-40 w-full rounded-2xl"></div>`).join('');
+// ── Subjects & Monthly Stacks ────────────────────────────
+function setSubjectsTab(tab) {
+    activeSubjectsTab = tab === 'subjects' ? 'subjects' : 'stacks';
+    const stacksEl = document.getElementById('stacksList');
+    const subjEl   = document.getElementById('subjectsList');
+    const btnStacks = document.getElementById('tab-btn-stacks');
+    const btnSubj   = document.getElementById('tab-btn-subjects');
+    const navSub    = document.getElementById('nav-monthly-stack');
 
-    try {
-        const res      = await apiFetch('/subjects/admin');
-        const subjects = await res.json();
-        allSubjects    = subjects;
+    const activeCls   = 'bg-white text-[#2b2d33] shadow-sm';
+    const inactiveCls = 'text-[#6b6b76] hover:text-[#2b2d33]';
 
-        document.getElementById('subjectsCount').textContent = `${subjects.length} ta fan`;
-
-        if (subjects.length === 0) {
-            container.innerHTML = `<div class="col-span-3 text-center py-12 text-slate-400">
-                <i class="fas fa-book text-3xl mb-2"></i><p class="text-sm">Hali fan qo'shilmagan</p>
-            </div>`;
-            return;
-        }
-
-        container.innerHTML = subjects.map(s => {
-            const isEnded = s.examStatus === 'ended';
-            const hasDeadline = Boolean(s.examDeadline);
-            const countdown = getDeadlineCountdownText(s.examDeadline);
-            const statusBadge = isEnded
-                ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700 whitespace-nowrap">
-                       <i class="fas fa-flag-checkered text-[9px]"></i>Tugagan
-                   </span>`
-                : hasDeadline
-                    ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700 whitespace-nowrap">
-                           <i class="fas fa-door-open text-[9px]"></i>Ochiq · ${escHtml(countdown)}
-                       </span>`
-                    : `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-700 whitespace-nowrap">
-                           <i class="fas fa-infinity text-[9px]"></i>Ochiq
-                       </span>`;
-
-            const monthLabel = s.examMonth ? formatMonthLabel(s.examMonth) : '—';
-            const deadlineText = hasDeadline ? `${formatDeadlineBadge(s.examDeadline)} gacha` : 'Muddatsiz';
-
-            return `
-            <div class="bg-white rounded-2xl border ${isEnded ? 'border-rose-200/80' : 'border-slate-100'} shadow-sm p-5 flex flex-col gap-3 hover:shadow-md transition">
-                <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                        <h3 class="font-bold text-slate-800 truncate">${escHtml(s.name)}</h3>
-                        <p class="text-slate-500 text-xs mt-0.5 line-clamp-2">${escHtml(s.description || 'Tavsif yo\'q')}</p>
-                    </div>
-                    ${statusBadge}
-                </div>
-                <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 bg-slate-50 rounded-xl px-3 py-2">
-                    <span class="flex items-center gap-1 font-medium">
-                        <i class="fas fa-calendar-days text-indigo-400"></i>${escHtml(monthLabel)} · #${s.examCycle || 1}
-                    </span>
-                    <span class="text-slate-300">|</span>
-                    <span class="flex items-center gap-1 ${isEnded ? 'text-rose-600 font-semibold' : ''}">
-                        <i class="fas fa-hourglass-end ${isEnded ? 'text-rose-400' : 'text-slate-400'}"></i>${escHtml(deadlineText)}
-                    </span>
-                    <span class="ml-auto text-slate-500 font-medium" title="Ushbu bosqichda topshirganlar">
-                        ${s.completedCurrentCycle || 0} ta topshirdi
-                    </span>
-                </div>
-                <div class="flex gap-3 text-xs text-slate-500 mt-auto flex-wrap">
-                    <span class="flex items-center gap-1">
-                        <i class="fas fa-clock text-slate-300"></i>${s.totalTimeLimit} daqiqa
-                    </span>
-                    <span class="flex items-center gap-1">
-                        <i class="fas fa-question-circle text-slate-300"></i>${(s.questions || []).length} savol
-                    </span>
-                    <span class="flex items-center gap-1 text-emerald-600 font-medium">
-                        <i class="fas fa-check-circle text-emerald-300"></i>${
-                            s.passingThreshold?.thresholdType === 'count'
-                                ? `${s.passingThreshold.thresholdValue} ta to'g'ri`
-                                : `${s.passingThreshold?.thresholdValue ?? 60}% dan yuqori`
-                        }
-                    </span>
-                </div>
-                <div class="flex gap-2 pt-2 border-t border-slate-100">
-                    <button onclick="editSubject('${s._id}')"
-                        class="flex-1 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 py-1.5 rounded-lg transition flex items-center justify-center gap-1">
-                        <i class="fas fa-pen-to-square"></i>Tahrirlash
-                    </button>
-                    <button onclick="openReopenModal('${s._id}')" title="Yangi oylik bosqich va deadline bilan qayta ochish"
-                        class="flex-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 py-1.5 rounded-lg transition flex items-center justify-center gap-1">
-                        <i class="fas fa-rotate"></i>Qayta ochish
-                    </button>
-                    ${!isEnded ? `
-                    <button onclick="closeSubjectExam('${s._id}', '${escHtml(s.name)}')" title="Imtihonni tugagan deb belgilash"
-                        class="px-2.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 py-1.5 rounded-lg transition flex items-center justify-center">
-                        <i class="fas fa-lock"></i>
-                    </button>` : ''}
-                    <button onclick="deleteSubject('${s._id}', '${escHtml(s.name)}')" title="O'chirish"
-                        class="px-2.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 py-1.5 rounded-lg transition flex items-center justify-center">
-                        <i class="fas fa-trash"></i>
-                    </button>
-                </div>
-            </div>`;
-        }).join('');
-    } catch (err) {
-        if (err.message !== 'Unauthorized') showToast('Fanlarni yuklashda xato', 'error');
+    if (activeSubjectsTab === 'stacks') {
+        stacksEl?.classList.remove('hidden');
+        subjEl?.classList.add('hidden');
+        if (btnStacks) btnStacks.className = `px-3.5 py-1.5 rounded-[8px] text-xs font-semibold transition ${activeCls}`;
+        if (btnSubj)   btnSubj.className   = `px-3.5 py-1.5 rounded-[8px] text-xs font-semibold transition ${inactiveCls}`;
+        navSub?.classList.add('active');
+    } else {
+        stacksEl?.classList.add('hidden');
+        subjEl?.classList.remove('hidden');
+        if (btnSubj)   btnSubj.className   = `px-3.5 py-1.5 rounded-[8px] text-xs font-semibold transition ${activeCls}`;
+        if (btnStacks) btnStacks.className = `px-3.5 py-1.5 rounded-[8px] text-xs font-semibold transition ${inactiveCls}`;
+        navSub?.classList.remove('active');
     }
 }
 
-function openSubjectModal() {
+async function loadSubjects() {
+    const stacksContainer = document.getElementById('stacksList');
+    const subjContainer   = document.getElementById('subjectsList');
+    if (stacksContainer) stacksContainer.innerHTML = `<div class="skeleton h-40 w-full rounded-2xl"></div>`;
+    if (subjContainer) subjContainer.innerHTML = [1,2,3].map(() => `<div class="skeleton h-40 w-full rounded-2xl"></div>`).join('');
+
+    setSubjectsTab(activeSubjectsTab);
+
+    try {
+        const [stacksRes, subjRes] = await Promise.all([
+            apiFetch('/stacks'),
+            apiFetch('/subjects/admin')
+        ]);
+        const stacks   = stacksRes.ok ? await stacksRes.json() : [];
+        const subjects = await subjRes.json();
+        allStacks   = stacks;
+        allSubjects = subjects;
+
+        const countEl = document.getElementById('subjectsCount');
+        if (countEl) countEl.textContent = `${stacks.length} ta stack · ${subjects.length} ta fan`;
+
+        renderStacksList(stacks);
+        renderSubjectsBank(subjects);
+    } catch (err) {
+        if (err.message !== 'Unauthorized') showToast('Fanlar va oylik stacklarni yuklashda xato', 'error');
+    }
+}
+
+function renderStacksList(stacks) {
+    const container = document.getElementById('stacksList');
+    if (!container) return;
+
+    if (!stacks.length) {
+        container.innerHTML = `
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] p-10 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-[#e8edfd] text-[#2447d6] flex items-center justify-center mx-auto mb-3">
+                <i class="fas fa-layer-group text-lg"></i>
+            </div>
+            <h3 class="font-bold text-[#2b2d33] text-base mb-1">Hali oylik stack yaratilmagan</h3>
+            <p class="text-xs text-[#6b6b76] max-w-md mx-auto mb-4">
+                Har oy uchun oylik stack yarating: oy, tugash sanasi va soatini belgilang, so'ngra ichiga imtihon fanlarini qo'shing.
+            </p>
+            <button type="button" onclick="openStackModal()"
+                class="bg-[#2447d6] hover:bg-[#1f3cb6] text-white px-4 py-2 rounded-[10px] text-sm font-semibold inline-flex items-center gap-2 transition">
+                <i class="fas fa-plus text-xs"></i>Oylik stack yaratish
+            </button>
+        </div>`;
+        return;
+    }
+
+    container.innerHTML = stacks.map(stk => {
+        const isEnded = stk.status === 'ended';
+        const countdown = getDeadlineCountdownText(stk.deadlineAt);
+        const deadlineStr = formatDeadlineBadge(stk.deadlineAt);
+        const monthLabel = formatMonthLabel(stk.month);
+        const subjs = stk.subjects || [];
+
+        const statusBadge = isEnded
+            ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#fef2f2] text-[#dc2626] border border-red-200/70">
+                   <i class="fas fa-flag-checkered text-[10px]"></i>Tugagan
+               </span>`
+            : `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#ecfdf3] text-[#15803d] border border-emerald-200/70">
+                   <i class="fas fa-circle-dot text-[9px]"></i>Ochiq · ${escHtml(countdown)}
+               </span>`;
+
+        const subjectCards = subjs.length
+            ? `<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                ${subjs.map(s => `
+                    <div class="rounded-[12px] border border-[#e7e7ea] bg-[#f7f7f8]/70 p-4 flex flex-col gap-2.5 hover:bg-white transition">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <h4 class="font-bold text-sm text-[#2b2d33] truncate">${escHtml(s.name)}</h4>
+                                <p class="text-xs text-[#6b6b76] mt-0.5 line-clamp-1">${escHtml(s.description || 'Tavsif yo\'q')}</p>
+                            </div>
+                            <span class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-white border border-[#e7e7ea] text-[#6b6b76] flex-shrink-0">
+                                ${s.completedCount || 0} ta
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap gap-3 text-xs text-[#6b6b76]">
+                            <span class="flex items-center gap-1"><i class="fas fa-clock text-[#a1a1aa]"></i>${s.totalTimeLimit} daq</span>
+                            <span class="flex items-center gap-1"><i class="fas fa-question-circle text-[#a1a1aa]"></i>${s.questionCount ?? 0} savol</span>
+                            <span class="flex items-center gap-1 text-[#15803d] font-medium">
+                                <i class="fas fa-check-circle text-emerald-500"></i>${
+                                    s.passingThreshold?.thresholdType === 'count'
+                                        ? `${s.passingThreshold.thresholdValue} ta to'g'ri`
+                                        : `${s.passingThreshold?.thresholdValue ?? 60}%`
+                                }
+                            </span>
+                        </div>
+                        <div class="flex gap-2 pt-2 border-t border-[#e7e7ea]">
+                            <button type="button" onclick="editSubject('${s._id}')"
+                                class="flex-1 text-xs font-semibold text-[#2447d6] bg-[#e8edfd] hover:bg-blue-100 py-1.5 rounded-[8px] transition flex items-center justify-center gap-1">
+                                <i class="fas fa-pen-to-square"></i>Tahrirlash
+                            </button>
+                            <button type="button" onclick="removeSubjectFromStack('${stk._id}', '${s._id}', '${escHtml(s.name)}')" title="Stackdan olib tashlash"
+                                class="px-2.5 text-xs font-semibold text-[#dc2626] bg-[#fef2f2] hover:bg-red-100 py-1.5 rounded-[8px] transition flex items-center justify-center">
+                                <i class="fas fa-xmark"></i>
+                            </button>
+                        </div>
+                    </div>`).join('')}
+               </div>`
+            : `<div class="rounded-[12px] border border-dashed border-[#d4d4d8] bg-[#f7f7f8] p-6 text-center text-xs text-[#6b6b76]">
+                   Bu oylik stackda hali fanlar yo'q. «Yangi fan» yoki «Mavjud fan» tugmasi orqali qo'shing.
+               </div>`;
+
+        return `
+        <div class="bg-white rounded-[14px] border ${isEnded ? 'border-red-200/80' : 'border-[#e7e7ea]'} shadow-[0_1px_2px_rgba(24,24,27,0.04)] overflow-hidden">
+            <div class="px-5 py-4 border-b border-[#e7e7ea] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <h3 class="font-bold text-base text-[#2b2d33]">${escHtml(monthLabel)}</h3>
+                        <span class="text-xs font-mono px-2 py-0.5 rounded-md bg-[#f7f7f8] border border-[#e7e7ea] text-[#6b6b76]">${escHtml(stk.month)}</span>
+                        ${stk.title ? `<span class="text-xs text-[#6b6b76]">· ${escHtml(stk.title)}</span>` : ''}
+                        ${statusBadge}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3 text-xs text-[#6b6b76]">
+                        <span class="font-mono flex items-center gap-1.5 ${isEnded ? 'text-[#dc2626] font-semibold' : ''}">
+                            <i class="fas fa-hourglass-end"></i>Tugash vaqti: ${escHtml(deadlineStr)}
+                        </span>
+                        <span>·</span>
+                        <span>${subjs.length} ta fan</span>
+                        <span>·</span>
+                        <span>${stk.completedCount || 0} ta topshirish</span>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="openSubjectModal('${stk._id}')"
+                        class="text-xs font-semibold text-white bg-[#2447d6] hover:bg-[#1f3cb6] px-3 py-1.5 rounded-[8px] transition flex items-center gap-1.5">
+                        <i class="fas fa-plus text-[10px]"></i>Yangi fan
+                    </button>
+                    <button type="button" onclick="openStackSubjectsModal('${stk._id}')"
+                        class="text-xs font-semibold text-[#2b2d33] bg-[#f4f4f5] hover:bg-[#e7e7ea] border border-[#d4d4d8] px-3 py-1.5 rounded-[8px] transition flex items-center gap-1.5">
+                        <i class="fas fa-list-check text-[10px]"></i>Mavjud fan
+                    </button>
+                    <button type="button" onclick="editStackModal('${stk._id}')"
+                        class="text-xs font-semibold text-[#15803d] bg-[#ecfdf3] hover:bg-emerald-100 border border-emerald-200/70 px-3 py-1.5 rounded-[8px] transition flex items-center gap-1.5">
+                        <i class="fas fa-clock text-[10px]"></i>${isEnded ? 'Qayta ochish' : 'Muddat'}
+                    </button>
+                    ${!isEnded ? `
+                    <button type="button" onclick="closeStackExam('${stk._id}', '${escHtml(monthLabel)}')" title="Stackni hozir yopish"
+                        class="text-xs font-semibold text-[#b45309] bg-[#fffbeb] hover:bg-amber-100 border border-amber-200/70 px-2.5 py-1.5 rounded-[8px] transition">
+                        <i class="fas fa-lock text-[11px]"></i>
+                    </button>` : ''}
+                    <button type="button" onclick="deleteStack('${stk._id}', '${escHtml(monthLabel)}')" title="Stackni o'chirish"
+                        class="text-xs font-semibold text-[#dc2626] bg-[#fef2f2] hover:bg-red-100 border border-red-200/70 px-2.5 py-1.5 rounded-[8px] transition">
+                        <i class="fas fa-trash text-[11px]"></i>
+                    </button>
+                </div>
+            </div>
+            ${isEnded ? `
+            <div class="px-5 py-2 bg-[#fef2f2] border-b border-red-100 text-xs text-[#dc2626] flex items-center gap-2">
+                <i class="fas fa-circle-info"></i>
+                <span>Muddat tugagan — ushbu stackdagi barcha fanlar uchun imtihon topshirish yopilgan.</span>
+            </div>` : ''}
+            <div class="p-5">
+                ${subjectCards}
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function renderSubjectsBank(subjects) {
+    const container = document.getElementById('subjectsList');
+    if (!container) return;
+
+    if (subjects.length === 0) {
+        container.innerHTML = `<div class="col-span-3 text-center py-12 text-slate-400">
+            <i class="fas fa-book text-3xl mb-2"></i><p class="text-sm">Hali fan qo'shilmagan</p>
+        </div>`;
+        return;
+    }
+
+    container.innerHTML = subjects.map(s => {
+        const stackTags = (s.stacks || []).slice(0, 3).map(st =>
+            `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium ${st.status === 'ended' ? 'bg-[#fef2f2] text-[#dc2626]' : 'bg-[#ecfdf3] text-[#15803d]'}">
+                ${escHtml(formatMonthLabel(st.month))}
+            </span>`
+        ).join('');
+
+        return `
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] p-5 flex flex-col gap-3 hover:border-[#d4d4d8] transition">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <h3 class="font-bold text-[#2b2d33] truncate">${escHtml(s.name)}</h3>
+                    <p class="text-[#6b6b76] text-xs mt-0.5 line-clamp-2">${escHtml(s.description || 'Tavsif yo\'q')}</p>
+                </div>
+                <span class="text-[11px] font-mono text-[#6b6b76] bg-[#f7f7f8] border border-[#e7e7ea] px-2 py-0.5 rounded-md flex-shrink-0">
+                    ${s.completedTotal || 0} ta
+                </span>
+            </div>
+            ${stackTags ? `<div class="flex flex-wrap gap-1.5">${stackTags}</div>` : ''}
+            <div class="flex gap-3 text-xs text-[#6b6b76] mt-auto flex-wrap">
+                <span class="flex items-center gap-1">
+                    <i class="fas fa-clock text-[#a1a1aa]"></i>${s.totalTimeLimit} daqiqa
+                </span>
+                <span class="flex items-center gap-1">
+                    <i class="fas fa-question-circle text-[#a1a1aa]"></i>${(s.questions || []).length} savol
+                </span>
+                <span class="flex items-center gap-1 text-[#15803d] font-medium">
+                    <i class="fas fa-check-circle text-emerald-500"></i>${
+                        s.passingThreshold?.thresholdType === 'count'
+                            ? `${s.passingThreshold.thresholdValue} ta to'g'ri`
+                            : `${s.passingThreshold?.thresholdValue ?? 60}% dan yuqori`
+                    }
+                </span>
+            </div>
+            <div class="flex gap-2 pt-2 border-t border-[#e7e7ea]">
+                <button onclick="editSubject('${s._id}')"
+                    class="flex-1 text-xs font-semibold text-[#2447d6] bg-[#e8edfd] hover:bg-blue-100 py-1.5 rounded-[8px] transition flex items-center justify-center gap-1">
+                    <i class="fas fa-pen-to-square"></i>Tahrirlash
+                </button>
+                <button onclick="deleteSubject('${s._id}', '${escHtml(s.name)}')"
+                    class="flex-1 text-xs font-semibold text-[#dc2626] bg-[#fef2f2] hover:bg-red-100 py-1.5 rounded-[8px] transition flex items-center justify-center gap-1">
+                    <i class="fas fa-trash"></i>O'chirish
+                </button>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function openSubjectModal(stackId = null) {
     document.getElementById('subjectForm').reset();
     document.getElementById('subjectId').value = '';
+    document.getElementById('subjectStackId').value = stackId || '';
     document.getElementById('subjectModalTitle').textContent = 'Fan qo\'shish';
     document.getElementById('questionsContainer').innerHTML = '';
-    // Default month & threshold
-    const monthEl = document.getElementById('subjectExamMonth');
-    const deadlineEl = document.getElementById('subjectExamDeadline');
-    if (monthEl) monthEl.value = getCurrentYearMonth();
-    if (deadlineEl) deadlineEl.value = '';
+
+    const banner = document.getElementById('subjectStackBanner');
+    const bannerText = document.getElementById('subjectStackBannerText');
+    if (stackId && banner && bannerText) {
+        const stk = allStacks.find(x => x._id === stackId);
+        bannerText.textContent = stk
+            ? `Bu fan «${formatMonthLabel(stk.month)}» oylik stackiga qo'shiladi`
+            : 'Bu fan tanlangan oylik stackga qo\'shiladi';
+        banner.classList.remove('hidden');
+    } else if (banner) {
+        banner.classList.add('hidden');
+    }
+
     const typeEl = document.getElementById('subjectThresholdType');
     const valEl  = document.getElementById('subjectThresholdValue');
     if (typeEl) typeEl.value = 'percent';
     if (valEl)  valEl.value  = '60';
     updateThresholdHint();
-    // Reset docx input
     const docxInput = document.getElementById('docxImportInput');
     if (docxInput) docxInput.value = '';
     document.getElementById('subjectModal').classList.remove('hidden');
@@ -1168,11 +1339,10 @@ function parseDocxQuestions(text) {
 document.getElementById('subjectForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const subjectId      = document.getElementById('subjectId').value;
+    const stackId        = document.getElementById('subjectStackId')?.value || '';
     const name           = document.getElementById('subjectName').value;
     const description    = document.getElementById('subjectDescription').value;
     const timeLimit      = parseInt(document.getElementById('subjectTimeLimit').value);
-    const examMonth      = document.getElementById('subjectExamMonth')?.value || '';
-    const examDeadline   = document.getElementById('subjectExamDeadline')?.value || '';
     const thresholdType  = document.getElementById('subjectThresholdType')?.value  || 'percent';
     const thresholdValue = parseInt(document.getElementById('subjectThresholdValue')?.value) || 60;
 
@@ -1198,8 +1368,7 @@ document.getElementById('subjectForm')?.addEventListener('submit', async (e) => 
         const method = subjectId ? 'PUT' : 'POST';
         const res    = await apiFetch(url, { method, body: JSON.stringify({
             name, description, totalTimeLimit: timeLimit,
-            examMonth: examMonth || undefined,
-            examDeadline: examDeadline || null,
+            stackId: !subjectId && stackId ? stackId : undefined,
             passingThreshold: { thresholdType, thresholdValue },
             questions
         }) });
@@ -1225,11 +1394,11 @@ async function editSubject(id) {
         if (!s) return;
 
         document.getElementById('subjectId').value          = s._id;
+        document.getElementById('subjectStackId').value     = '';
+        document.getElementById('subjectStackBanner')?.classList.add('hidden');
         document.getElementById('subjectName').value        = s.name;
         document.getElementById('subjectDescription').value = s.description || '';
         document.getElementById('subjectTimeLimit').value   = s.totalTimeLimit;
-        document.getElementById('subjectExamMonth').value   = s.examMonth || getCurrentYearMonth();
-        document.getElementById('subjectExamDeadline').value = toDateInputValue(s.examDeadline);
         document.getElementById('subjectModalTitle').textContent = 'Fanni tahrirlash';
 
         // Threshold
@@ -1262,47 +1431,92 @@ async function deleteSubject(id, name) {
     });
 }
 
-function openReopenModal(id) {
-    const s = allSubjects.find(x => x._id === id);
-    if (!s) return;
-    document.getElementById('reopenSubjectId').value = s._id;
-    document.getElementById('reopenSubjectTitle').textContent = s.name;
-    document.getElementById('reopenCycleInfo').textContent =
-        `Joriy: ${formatMonthLabel(s.examMonth || getCurrentYearMonth())} · #${s.examCycle || 1}-bosqich (${s.completedCurrentCycle || 0} ta topshirgan)`;
+// ── Monthly Stack Modals & Actions ───────────────────────
+async function openStackModal() {
+    if (!allSubjects.length) {
+        try {
+            const r = await apiFetch('/subjects/admin');
+            if (r.ok) allSubjects = await r.json();
+        } catch (_) {}
+    }
+
+    document.getElementById('stackForm').reset();
+    document.getElementById('stackId').value = '';
+    document.getElementById('stackModalTitle').innerHTML = '<i class="fas fa-layer-group text-[#2447d6]"></i>Yangi oylik stack';
+    document.getElementById('stackMonth').value = getCurrentYearMonth();
 
     const nextDate = new Date(Date.now() + 7 * 86400000);
-    document.getElementById('reopenExamDeadline').value = toDateInputValue(nextDate);
-    document.getElementById('reopenExamDeadline').min = toDateInputValue(new Date());
-    document.getElementById('reopenExamMonth').value = getCurrentYearMonth();
-    document.getElementById('reopenSubjectModal').classList.remove('hidden');
+    document.getElementById('stackDeadlineDate').value = toDateInputValue(nextDate);
+    document.getElementById('stackDeadlineTime').value = '23:59';
+
+    const wrap = document.getElementById('stackInitialSubjectsWrap');
+    const list = document.getElementById('stackInitialSubjectsList');
+    if (wrap && list) {
+        if (allSubjects.length) {
+            wrap.classList.remove('hidden');
+            list.innerHTML = allSubjects.map(s => `
+                <label class="flex items-center gap-3 px-3 py-2 hover:bg-[#f7f7f8] cursor-pointer text-sm">
+                    <input type="checkbox" name="stackInitSubject" value="${escHtml(s._id)}" class="w-4 h-4 text-[#2447d6] rounded border-[#d4d4d8]">
+                    <span class="text-[#2b2d33] font-medium">${escHtml(s.name)}</span>
+                    <span class="ml-auto text-xs text-[#6b6b76]">${(s.questions || []).length} savol</span>
+                </label>`).join('');
+        } else {
+            wrap.classList.add('hidden');
+            list.innerHTML = '';
+        }
+    }
+
+    document.getElementById('stackModal').classList.remove('hidden');
 }
 
-function closeReopenModal() {
-    document.getElementById('reopenSubjectModal').classList.add('hidden');
+function editStackModal(id) {
+    const stk = allStacks.find(x => x._id === id);
+    if (!stk) return;
+    document.getElementById('stackId').value = stk._id;
+    document.getElementById('stackModalTitle').innerHTML = '<i class="fas fa-clock text-[#2447d6]"></i>Stack muddatini tahrirlash / Qayta ochish';
+    document.getElementById('stackMonth').value = stk.month || getCurrentYearMonth();
+    document.getElementById('stackDeadlineDate').value = toDateInputValue(stk.deadlineAt);
+    document.getElementById('stackDeadlineTime').value = toTimeInputValue(stk.deadlineAt);
+    document.getElementById('stackTitle').value = stk.title || '';
+    document.getElementById('stackInitialSubjectsWrap')?.classList.add('hidden');
+    document.getElementById('stackModal').classList.remove('hidden');
 }
 
-document.getElementById('reopenSubjectForm')?.addEventListener('submit', async (e) => {
+function closeStackModal() {
+    document.getElementById('stackModal').classList.add('hidden');
+}
+
+document.getElementById('stackForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const id = document.getElementById('reopenSubjectId').value;
-    const examMonth = document.getElementById('reopenExamMonth').value;
-    const examDeadline = document.getElementById('reopenExamDeadline').value;
-    const btn = document.getElementById('reopenSubmitBtn');
-    if (!examDeadline) {
-        showToast('Yangi deadline kunini tanlang', 'warning');
+    const id = document.getElementById('stackId').value;
+    const month = document.getElementById('stackMonth').value;
+    const deadlineDate = document.getElementById('stackDeadlineDate').value;
+    const deadlineTime = document.getElementById('stackDeadlineTime').value || '23:59';
+    const title = document.getElementById('stackTitle').value.trim();
+    const btn = document.getElementById('stackSubmitBtn');
+
+    if (!month || !deadlineDate || !deadlineTime) {
+        showToast('Oy, tugash sanasi va soatini kiriting', 'warning');
         return;
+    }
+
+    const payload = { month, title, deadlineDate, deadlineTime };
+    if (!id) {
+        payload.subjectIds = Array.from(document.querySelectorAll('input[name="stackInitSubject"]:checked')).map(el => el.value);
     }
 
     btn.disabled = true;
     try {
-        const res = await apiFetch(`/subjects/${id}/reopen`, {
+        const res = await apiFetch(id ? `/stacks/${id}/reopen` : '/stacks', {
             method: 'POST',
-            body: JSON.stringify({ examMonth, examDeadline })
+            body: JSON.stringify(payload)
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Qayta ochishda xato');
-        closeReopenModal();
+        if (!res.ok) throw new Error(data.error || 'Saqlashda xato');
+        closeStackModal();
+        setSubjectsTab('stacks');
         loadSubjects();
-        showToast(`"${data.name}" #${data.examCycle}-bosqich uchun qayta ochildi`, 'success');
+        showToast(id ? 'Oylik stack muddati yangilandi' : 'Yangi oylik stack yaratildi', 'success');
     } catch (err) {
         if (err.message !== 'Unauthorized') showToast(err.message, 'error');
     } finally {
@@ -1310,14 +1524,106 @@ document.getElementById('reopenSubjectForm')?.addEventListener('submit', async (
     }
 });
 
-async function closeSubjectExam(id, name) {
-    showConfirm(`"${name}" fani bo'yicha joriy imtihonni hozir tugagan deb belgilaysizmi?`, async () => {
+async function openStackSubjectsModal(stackId) {
+    const stk = allStacks.find(x => x._id === stackId);
+    if (!stk) return;
+    if (!allSubjects.length) {
         try {
-            const res = await apiFetch(`/subjects/${id}/close`, { method: 'POST' });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Yopishda xato');
+            const r = await apiFetch('/subjects/admin');
+            if (r.ok) allSubjects = await r.json();
+        } catch (_) {}
+    }
+
+    const existingIds = new Set((stk.subjects || []).map(s => String(s._id || s)));
+    const available = allSubjects.filter(s => !existingIds.has(String(s._id)));
+
+    document.getElementById('stackSubjectsTargetId').value = stk._id;
+    document.getElementById('stackSubjectsTargetLabel').textContent =
+        `«${formatMonthLabel(stk.month)}» oylik stackiga qo'shish uchun fanlarni tanlang:`;
+
+    const list = document.getElementById('stackAvailableSubjectsList');
+    const saveBtn = document.getElementById('stackSubjectsSaveBtn');
+    if (!available.length) {
+        list.innerHTML = '<div class="px-4 py-6 text-center text-xs text-[#6b6b76]">Barcha mavjud fanlar allaqachon bu stackga qo\'shilgan. «Yangi fan» tugmasi bilan yangisini yarating.</div>';
+        if (saveBtn) saveBtn.disabled = true;
+    } else {
+        if (saveBtn) saveBtn.disabled = false;
+        list.innerHTML = available.map(s => `
+            <label class="flex items-center gap-3 px-3 py-2.5 hover:bg-[#f7f7f8] cursor-pointer text-sm">
+                <input type="checkbox" name="stackAddSubject" value="${escHtml(s._id)}" class="w-4 h-4 text-[#2447d6] rounded border-[#d4d4d8]">
+                <span class="text-[#2b2d33] font-medium">${escHtml(s.name)}</span>
+                <span class="ml-auto text-xs text-[#6b6b76]">${(s.questions || []).length} savol · ${s.totalTimeLimit} daq</span>
+            </label>`).join('');
+    }
+
+    document.getElementById('stackSubjectsModal').classList.remove('hidden');
+}
+
+function closeStackSubjectsModal() {
+    document.getElementById('stackSubjectsModal').classList.add('hidden');
+}
+
+document.getElementById('stackSubjectsForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const stackId = document.getElementById('stackSubjectsTargetId').value;
+    const subjectIds = Array.from(document.querySelectorAll('input[name="stackAddSubject"]:checked')).map(el => el.value);
+    if (!subjectIds.length) {
+        showToast('Kamida bitta fan tanlang', 'warning');
+        return;
+    }
+
+    const btn = document.getElementById('stackSubjectsSaveBtn');
+    btn.disabled = true;
+    try {
+        const res = await apiFetch(`/stacks/${stackId}/subjects`, {
+            method: 'POST',
+            body: JSON.stringify({ subjectIds })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Qo\'shishda xato');
+        closeStackSubjectsModal();
+        loadSubjects();
+        showToast(`${subjectIds.length} ta fan stackga qo'shildi`, 'success');
+    } catch (err) {
+        if (err.message !== 'Unauthorized') showToast(err.message, 'error');
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+async function removeSubjectFromStack(stackId, subjectId, subjectName) {
+    showConfirm(`"${subjectName}" fanini ushbu oylik stackdan olib tashlaysizmi? (Oldingi natijalar saqlanib qoladi)`, async () => {
+        try {
+            const res = await apiFetch(`/stacks/${stackId}/subjects/${subjectId}`, { method: 'DELETE' });
+            if (!res.ok) throw new Error('Olib tashlashda xato');
             loadSubjects();
-            showToast(`"${name}" tugagan deb belgilandi`, 'warning');
+            showToast('Fan stackdan olib tashlandi', 'success');
+        } catch (err) {
+            if (err.message !== 'Unauthorized') showToast(err.message, 'error');
+        }
+    });
+}
+
+async function closeStackExam(id, label) {
+    showConfirm(`"${label}" oylik stackini hozir yopasizmi? Ichidagi barcha fanlar uchun imtihon topshirish to'xtatiladi.`, async () => {
+        try {
+            const res = await apiFetch(`/stacks/${id}/close`, { method: 'POST' });
+            if (!res.ok) throw new Error('Yopishda xato');
+            loadSubjects();
+            showToast(`"${label}" stacki yopildi`, 'warning');
+        } catch (err) {
+            if (err.message !== 'Unauthorized') showToast(err.message, 'error');
+        }
+    });
+}
+
+async function deleteStack(id, label) {
+    showConfirm(`"${label}" oylik stackini o'chirishni xohlaysizmi? (Fanlar va o'quvchilarning tarixiy natijalari saqlanib qoladi)`, async () => {
+        try {
+            const res = await apiFetch(`/stacks/${id}`, { method: 'DELETE' });
+            if (!res.ok) throw new Error('O\'chirishda xato');
+            loadSubjects();
+            showToast('Oylik stack o\'chirildi', 'success');
         } catch (err) {
             if (err.message !== 'Unauthorized') showToast(err.message, 'error');
         }

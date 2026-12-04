@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Subject = require('../models/Subject');
+const MonthlyStack = require('../models/MonthlyStack');
 const TestSession = require('../models/TestSession');
 const User = require('../models/User');
 const BlockLog = require('../models/BlockLog');
@@ -118,7 +119,7 @@ function shuffleQuestionsAndOptions(questions) {
 // Start a new test session - get questions for a subject
 router.get('/questions', async (req, res) => {
   try {
-    const { subjectId } = req.query;
+    const { subjectId, stackId } = req.query;
     const userId = req.userId.toString();
 
     if (!subjectId) {
@@ -158,35 +159,50 @@ router.get('/questions', async (req, res) => {
       return res.status(403).json({ error: 'This subject is currently inactive' });
     }
 
-    const examInfo = examCycleUtil.getSubjectExamStatus
-      ? examCycleUtil.getSubjectExamStatus(subject)
-      : { isEnded: false, examCycle: subject.examCycle || 1, examMonth: subject.examMonth || null };
+    // Resolve MonthlyStack governing this subject (if any stacks exist)
+    const allStacksCount = typeof MonthlyStack?.countDocuments === 'function'
+      ? await MonthlyStack.countDocuments({})
+      : 0;
 
-    if (examInfo.isEnded) {
-      return res.status(403).json({
-        error: 'Exam deadline has passed',
-        message: 'Ushbu fan bo\'yicha imtihon muddati tugagan. Qayta ochish uchun adminga murojaat qiling.'
-      });
+    let targetStack = null;
+    if (allStacksCount > 0) {
+      if (stackId && /^[a-f0-9]{24}$/i.test(String(stackId))) {
+        targetStack = await MonthlyStack.findOne({ _id: stackId, subjects: subject._id }).lean();
+      } else {
+        targetStack = await MonthlyStack.findOne({ subjects: subject._id }).sort({ createdAt: -1 }).lean();
+      }
+
+      if (!targetStack) {
+        return res.status(403).json({
+          error: 'Subject not in active monthly stack',
+          message: 'Bu fan hozirgi oylik imtihon stackiga kiritilmagan.'
+        });
+      }
+
+      const stackInfo = examCycleUtil.getStackStatus
+        ? examCycleUtil.getStackStatus(targetStack)
+        : { isEnded: false, deadline: targetStack.deadlineAt, month: targetStack.month };
+
+      if (stackInfo.isEnded) {
+        return res.status(403).json({
+          error: 'Exam deadline has passed',
+          message: 'Ushbu oylik stack uchun imtihon muddati tugagan. Barcha fanlar yopilgan.'
+        });
+      }
     }
 
-    const currentCycle = examInfo.examCycle || 1;
-    const examMonth = examInfo.examMonth || (examCycleUtil.getYearMonth ? examCycleUtil.getYearMonth(new Date()) : null);
+    const examMonth = targetStack?.month || (examCycleUtil.getYearMonth ? examCycleUtil.getYearMonth(new Date()) : null);
+    const completionFilter = targetStack
+      ? { userId: req.userId, subjectId, stackId: targetStack._id, status: 'completed' }
+      : { userId: req.userId, subjectId, status: 'completed' };
 
-    // Check if user already completed this subject in the current cycle
-    const completedSession = await TestSession.findOne({
-      userId: req.userId,
-      subjectId,
-      status: 'completed',
-      $or: [
-        { examCycle: currentCycle },
-        ...(currentCycle === 1 ? [{ examCycle: { $exists: false } }, { examCycle: null }] : [])
-      ]
-    });
+    // Check if user already completed this subject in the current stack
+    const completedSession = await TestSession.findOne(completionFilter);
 
     if (completedSession) {
       return res.status(403).json({ 
         error: 'Subject already completed',
-        message: 'Siz ushbu bosqichdagi imtihonni allaqachon topshirgansiz.'
+        message: 'Siz ushbu oylik stackda bu fandan imtihon topshirgansiz.'
       });
     }
 
@@ -199,17 +215,22 @@ router.get('/questions', async (req, res) => {
     const { shuffledQuestions, questionOrder, optionMappings } =
       shuffleQuestionsAndOptions(subject.questions);
 
+    const nowMs = Date.now();
+    const subjectLimitMs = subject.totalTimeLimit * 60000;
+    const stackDeadlineMs = targetStack?.deadlineAt ? new Date(targetStack.deadlineAt).getTime() : Infinity;
+    const effectiveLimitMs = Math.max(1000, Math.min(subjectLimitMs, stackDeadlineMs - nowMs));
+
     // Create a new test session in DB
     const testSession = new TestSession({
       userId: req.userId,
       subjectId: subject._id,
+      stackId: targetStack?._id || null,
       subjectName: subject.name,
       examMonth,
-      examCycle: currentCycle,
       totalQuestions: subject.questions.length,
       status: 'active',
       snapshot: subject.toObject(), questionOrder, optionMappings,
-      deadline: new Date(Date.now() + subject.totalTimeLimit * 60000)
+      deadline: new Date(nowMs + effectiveLimitMs)
     });
     await testSession.save();
 
@@ -219,13 +240,13 @@ router.get('/questions', async (req, res) => {
     const sessionData = {
       snapshot: subject.toObject(), answers: [],
       subjectId: subject._id.toString(),
+      stackId: targetStack?._id ? targetStack._id.toString() : null,
       subjectName: subject.name,
       examMonth,
-      examCycle: currentCycle,
       testSessionId: testSession._id.toString(),
-      startTime: Date.now(),
-      lastHeartbeat: Date.now(),
-      totalTimeLimit: subject.totalTimeLimit * 60 * 1000, // Convert minutes to ms
+      startTime: nowMs,
+      lastHeartbeat: nowMs,
+      totalTimeLimit: effectiveLimitMs,
       questions: shuffledQuestions,
       // Randomlashtirish mappinglari (faqat server tomonida, clientga yuborilmaydi)
       questionOrder,     // [clientIdx] = originalIdx
@@ -246,7 +267,8 @@ router.get('/questions', async (req, res) => {
       sessionId: testSession._id,
       subjectId: subject._id,
       subjectName: subject.name,
-      totalTimeLimit: subject.totalTimeLimit, // in minutes
+      totalTimeLimit: Math.ceil(effectiveLimitMs / 60000),
+      remainingTime: effectiveLimitMs,
       passingThreshold: subject.passingThreshold || { thresholdType: 'percent', thresholdValue: 60 },
       questions: shuffledQuestions,
       startTime: sessionData.startTime

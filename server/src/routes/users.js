@@ -12,16 +12,18 @@ const { getSessionMonth, buildMonthlyStats } = require('../utils/examCycle');
 router.get('/dashboard-stats', authenticateAdmin, async (req, res) => {
   try {
     const Subject = require('../models/Subject');
+    const MonthlyStack = require('../models/MonthlyStack');
     const selectedMonth = typeof req.query.month === 'string' && req.query.month.trim()
       ? req.query.month.trim()
       : 'all';
 
-    const [totalStudents, blockedCount, subjects, sessions] = await Promise.all([
+    const [totalStudents, blockedCount, subjects, stacks, sessions] = await Promise.all([
       User.countDocuments({ role: 'student' }),
       User.countDocuments({ role: 'student', status: 'blocked' }),
       Subject.find({}).select('name examDeadline examMonth examCycle examOpenedAt examClosedManually createdAt').lean(),
+      MonthlyStack.find({}).select('month title deadlineAt closedManually subjects createdAt').sort({ createdAt: -1 }).lean(),
       TestSession.find({ status: 'completed' })
-        .select('userId subjectId subjectName examMonth examCycle score correctAnswers totalQuestions passed completedAt endTime startTime')
+        .select('userId subjectId stackId subjectName examMonth examCycle score correctAnswers totalQuestions passed completedAt endTime startTime')
         .populate('userId', 'firstName lastName username className')
         .populate('subjectId', 'name passingThreshold')
         .lean()
@@ -30,6 +32,7 @@ router.get('/dashboard-stats', authenticateAdmin, async (req, res) => {
     const stats = buildMonthlyStats(sessions, {
       selectedMonth,
       subjects,
+      stacks,
       totalStudents,
       blockedCount
     });
@@ -214,20 +217,21 @@ router.put('/:id', authenticateAdmin, async (req, res) => {
 router.delete('/results/:sessionId', authenticateAdmin, async (req,res) => {
   try {
     if (!/^[a-f0-9]{24}$/i.test(req.params.sessionId)) return res.status(400).json({error:'Invalid session ID'});
-    const session = await TestSession.findById(req.params.sessionId).select('userId subjectId status examCycle').lean();
+    const session = await TestSession.findById(req.params.sessionId).select('userId subjectId stackId status examCycle').lean();
     if (!session) return res.status(404).json({error:'Result not found'});
     if (session.status !== 'completed') return res.status(409).json({error:'Only completed results can be deleted'});
-    const cycle = session.examCycle || 1;
-    // Clear completed attempt only for this exam cycle so historical monthly stacks stay intact.
-    const deleted = await TestSession.deleteMany({
-      userId: session.userId,
-      subjectId: session.subjectId,
-      status: 'completed',
-      $or: [
-        { examCycle: cycle },
-        ...(cycle === 1 ? [{ examCycle: { $exists: false } }, { examCycle: null }] : [])
-      ]
-    });
+    const filter = session.stackId
+      ? { userId: session.userId, subjectId: session.subjectId, stackId: session.stackId, status: 'completed' }
+      : {
+          userId: session.userId,
+          subjectId: session.subjectId,
+          status: 'completed',
+          $or: [
+            { examCycle: session.examCycle || 1 },
+            ...((session.examCycle || 1) === 1 ? [{ examCycle: { $exists: false } }, { examCycle: null }] : [])
+          ]
+        };
+    const deleted = await TestSession.deleteMany(filter);
     res.json({message:'Result deleted; subject can be retaken',deleted:deleted.deletedCount});
   } catch(e) {console.error('Delete result error:',e);res.status(500).json({error:'Failed to delete result'});}
 });

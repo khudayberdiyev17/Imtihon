@@ -11,6 +11,7 @@ const testSessionSchema = new mongoose.Schema({
   passed: Boolean,
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   subjectId: { type: mongoose.Schema.Types.ObjectId, ref: 'Subject', required: true },
+  stackId: { type: mongoose.Schema.Types.ObjectId, ref: 'MonthlyStack', default: null },
   subjectName: { type: String, default: '' },
   examMonth: { type: String, default: null },
   examCycle: { type: Number, default: 1 },
@@ -34,6 +35,7 @@ const testSessionSchema = new mongoose.Schema({
 });
 
 testSessionSchema.index({userId: 1, status: 1});
+testSessionSchema.index({userId: 1, subjectId: 1, stackId: 1, status: 1});
 testSessionSchema.index({userId: 1, subjectId: 1, status: 1, examCycle: 1});
 testSessionSchema.index({status: 1, examMonth: 1, completedAt: -1});
 testSessionSchema.index({status: 1, completedAt: -1});

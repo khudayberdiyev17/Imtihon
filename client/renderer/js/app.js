@@ -385,7 +385,13 @@ function renderSubjects(subjects) {
     const isEnded = !done && subj.examStatus === 'ended';
     const score   = done && subj.completedData ? subj.completedData.score : null;
     const deadlineText = subj.examDeadline
-      ? new Date(subj.examDeadline).toLocaleDateString('uz-UZ')
+      ? (() => {
+          const d = new Date(subj.examDeadline);
+          if (Number.isNaN(d.getTime())) return null;
+          const date = `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+          const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          return `${date} ${time}`;
+        })()
       : null;
 
     const card = document.createElement('div');
@@ -423,7 +429,7 @@ function renderSubjects(subjects) {
 
     if (!done && !isEnded) {
       card.addEventListener('click', () =>
-        startTest(subj.id, subj.name, subj.totalTimeLimit));
+        startTest(subj.id, subj.name, subj.totalTimeLimit, subj.stackId));
     } else if (isEnded) {
       card.addEventListener('click', () =>
         toast('Bu fan bo\'yicha imtihon muddati tugagan.', 'error'));
@@ -447,7 +453,7 @@ function renderSubjects(subjects) {
 /* ══════════════════════════════════════════════════════════════════════════
    TEST SCREEN
 ══════════════════════════════════════════════════════════════════════════ */
-async function startTest(subjectId, subjectName, timeLimitMin) {
+async function startTest(subjectId, subjectName, timeLimitMin, stackId = null) {
   S.blocked = false;
   S.violationPending = false;
   showScreen('test');
@@ -460,7 +466,8 @@ async function startTest(subjectId, subjectName, timeLimitMin) {
 
   try {
     await window.electronAPI?.prepareGuard();
-    const data = await GET(`/test/questions?subjectId=${subjectId}`, S.token);
+    const stackParam = stackId ? `&stackId=${encodeURIComponent(stackId)}` : '';
+    const data = await GET(`/test/questions?subjectId=${subjectId}${stackParam}`, S.token);
 
     S.test.sessionId        = data.sessionId;
     S.test.subjectId        = subjectId;

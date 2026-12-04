@@ -8,6 +8,7 @@ const http = require('http');
 // Import routes
 const authRoutes = require('./routes/auth');
 const subjectRoutes = require('./routes/subjects');
+const stackRoutes = require('./routes/stacks');
 const testRoutes = require('./routes/test');
 const userRoutes = require('./routes/users');
 const pingRoutes = require('./routes/ping');
@@ -50,6 +51,7 @@ app.get('/health', (req, res) => {
 // API routes
 app.use('/api/auth', authRoutes);
 app.use('/api/subjects', subjectRoutes);
+app.use('/api/stacks', stackRoutes);
 app.use('/api/test', testRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/ping', pingRoutes);

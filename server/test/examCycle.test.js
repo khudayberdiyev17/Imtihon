@@ -4,23 +4,44 @@ const {
   getYearMonth,
   parseDeadlineDate,
   normalizeExamMonth,
+  getStackStatus,
   getSubjectExamStatus,
   buildMonthlyStats
 } = require('../src/utils/examCycle');
 
-test('parseDeadlineDate parses YYYY-MM-DD as end of day in +05:00 timezone', () => {
+test('parseDeadlineDate parses YYYY-MM-DD and optional HH:MM in +05:00 timezone', () => {
   const d = parseDeadlineDate('2026-12-20');
   assert.ok(d instanceof Date);
-  // 2026-12-20T23:59:59.999+05:00 === 2026-12-20T18:59:59.999Z
   assert.equal(d.toISOString(), '2026-12-20T18:59:59.999Z');
+
+  const dt = parseDeadlineDate('2026-12-20', '18:30');
+  assert.ok(dt instanceof Date);
+  // 2026-12-20T18:30:00+05:00 === 2026-12-20T13:30:00.000Z
+  assert.equal(dt.toISOString(), '2026-12-20T13:30:00.000Z');
+
   assert.equal(parseDeadlineDate(''), null);
   assert.equal(parseDeadlineDate('not-a-date'), undefined);
 });
 
 test('getYearMonth respects +05:00 boundary', () => {
-  // 2026-11-30T20:00:00Z is 2026-12-01T01:00:00+05:00 -> 2026-12
   assert.equal(getYearMonth(new Date('2026-11-30T20:00:00Z')), '2026-12');
   assert.equal(normalizeExamMonth(null, new Date('2027-01-15T10:00:00Z')), '2027-01');
+});
+
+test('getStackStatus governs open, expired, and manually closed stacks', () => {
+  const now = new Date('2026-12-20T14:00:00Z'); // 19:00 in +05:00
+  const open = getStackStatus({ month: '2026-12', deadlineAt: new Date('2026-12-20T15:00:00Z') }, now);
+  assert.equal(open.status, 'open');
+  assert.equal(open.isEnded, false);
+
+  const expired = getStackStatus({ month: '2026-12', deadlineAt: new Date('2026-12-20T13:30:00Z') }, now);
+  assert.equal(expired.status, 'ended');
+  assert.equal(expired.isExpired, true);
+  assert.equal(expired.isEnded, true);
+
+  const closed = getStackStatus({ month: '2026-12', deadlineAt: new Date('2026-12-25T13:30:00Z'), closedManually: true }, now);
+  assert.equal(closed.status, 'ended');
+  assert.equal(closed.isExpired, false);
 });
 
 test('getSubjectExamStatus detects open, expired, and manually closed exams', () => {
@@ -34,15 +55,10 @@ test('getSubjectExamStatus detects open, expired, and manually closed exams', ()
   assert.equal(expired.status, 'ended');
   assert.equal(expired.isExpired, true);
   assert.equal(expired.isEnded, true);
-
-  const closed = getSubjectExamStatus({ examDeadline: new Date('2026-12-25T18:59:59Z'), examClosedManually: true }, now);
-  assert.equal(closed.status, 'ended');
-  assert.equal(closed.isExpired, false);
 });
 
-test('buildMonthlyStats computes monthly stacks, best month, best/worst class, and top student', () => {
+test('buildMonthlyStats computes monthly stacks, stack counts, best/worst class, and top student', () => {
   const sessions = [
-    // November stack (avg: (80+60+40)/3 = 60%)
     {
       userId: { _id: 'u1', firstName: 'Ali', lastName: 'Valiyev', username: 'ali', className: '9-A' },
       subjectId: { _id: 's1', name: 'Matematika' },
@@ -53,7 +69,6 @@ test('buildMonthlyStats computes monthly stacks, best month, best/worst class, a
       subjectId: { _id: 's1', name: 'Matematika' },
       examMonth: '2026-11', score: 40, correctAnswers: 4, totalQuestions: 10, passed: false
     },
-    // December stack (avg: (95+90+50)/3 = 78%)
     {
       userId: { _id: 'u1', firstName: 'Ali', lastName: 'Valiyev', username: 'ali', className: '9-A' },
       subjectId: { _id: 's1', name: 'Matematika' },
@@ -72,13 +87,19 @@ test('buildMonthlyStats computes monthly stacks, best month, best/worst class, a
   ];
 
   const subjects = [
-    { _id: 's1', name: 'Matematika', examDeadline: new Date('2026-12-30T18:59:59Z'), examMonth: '2026-12', examCycle: 2 },
-    { _id: 's2', name: 'Ingliz tili', examDeadline: new Date('2020-01-01T00:00:00Z'), examMonth: '2026-11', examCycle: 1 }
+    { _id: 's1', name: 'Matematika' },
+    { _id: 's2', name: 'Ingliz tili' }
+  ];
+
+  const stacks = [
+    { _id: 'st2', month: '2026-12', deadlineAt: new Date('2099-12-30T18:59:59Z'), subjects: ['s1', 's2'] },
+    { _id: 'st1', month: '2026-11', deadlineAt: new Date('2020-01-01T00:00:00Z'), subjects: ['s1'] }
   ];
 
   const stats = buildMonthlyStats(sessions, {
     selectedMonth: '2026-12',
     subjects,
+    stacks,
     totalStudents: 3,
     blockedCount: 0
   });
@@ -86,8 +107,10 @@ test('buildMonthlyStats computes monthly stacks, best month, best/worst class, a
   assert.equal(stats.selectedMonth, '2026-12');
   assert.deepEqual(stats.availableMonths, ['2026-12', '2026-11']);
   assert.equal(stats.overview.totalSessions, 3);
-  assert.equal(stats.overview.openSubjectsCount, 1);
-  assert.equal(stats.overview.endedSubjectsCount, 1);
+  assert.equal(stats.overview.totalStacks, 2);
+  assert.equal(stats.overview.openStacksCount, 1);
+  assert.equal(stats.overview.endedStacksCount, 1);
+  assert.equal(stats.overview.openSubjectsCount, 2);
 
   assert.equal(stats.nominations.bestMonth.month, '2026-12');
   assert.equal(stats.nominations.bestClass.className, '9-A');
