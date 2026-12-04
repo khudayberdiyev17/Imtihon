@@ -1777,11 +1777,22 @@ function autoGenLogin() {
 }
 
 function autoGenPassword() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-    let pwd = '';
-    for (let i = 0; i < 12; i++) pwd += chars[Math.floor(Math.random() * chars.length)];
+    const letters = 'abcdefghjkmnpqrstuvwxyz';
+    const digits = '23456789';
+    const all = letters + digits;
+    const chars = [
+        letters[Math.floor(Math.random() * letters.length)],
+        digits[Math.floor(Math.random() * digits.length)]
+    ];
+    for (let i = chars.length; i < 8; i++) {
+        chars.push(all[Math.floor(Math.random() * all.length)]);
+    }
+    for (let i = chars.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    const pwd = chars.join('');
     document.getElementById('userPassword').value = pwd;
-    // Show hint
     const hint = document.getElementById('generatedPasswordHint');
     hint.textContent = `Yaratilgan parol: ${pwd}`;
     hint.classList.remove('hidden');
@@ -1998,283 +2009,397 @@ function filterBlocked() {
 }
 
 // ── Reports ──────────────────────────────────────────────
+let allReportRows = [];
+
 async function loadReports() {
     const container = document.getElementById('reportsList');
-    container.innerHTML = `<div class="text-center py-10">
-        <i class="fas fa-spinner fa-spin text-blue-500 text-2xl"></i>
-        <p class="text-slate-400 text-sm mt-2">Yuklanmoqda...</p>
+    container.innerHTML = `<div class="bg-white rounded-[14px] border border-[#e7e7ea] text-center py-10">
+        <i class="fas fa-spinner fa-spin text-[#2447d6] text-2xl"></i>
+        <p class="text-[#6b6b76] text-sm mt-2">Yuklanmoqda...</p>
     </div>`;
 
     try {
-        const monthFilterEl = document.getElementById('reportsMonthFilter');
-        const selectedMonth = monthFilterEl?.value || 'all';
-        const res  = await apiFetch('/users/results');
+        const res = await apiFetch('/users/results');
         if (!res.ok) throw new Error('Yuklab bo\'lmadi');
-        const allRows = await res.json();
-        const months = [...new Set(allRows.map(r => r.examMonth).filter(Boolean))].sort((a, b) => b.localeCompare(a));
-        if (monthFilterEl) {
-            monthFilterEl.innerHTML = '<option value="all">Barcha oylar</option>' +
-                months.map(m => `<option value="${escHtml(m)}">${escHtml(formatMonthLabel(m))} (${escHtml(m)})</option>`).join('');
-            monthFilterEl.value = months.includes(selectedMonth) ? selectedMonth : 'all';
-        }
-        const activeMonth = monthFilterEl?.value || 'all';
-        const rows = activeMonth !== 'all' ? allRows.filter(r => r.examMonth === activeMonth) : allRows;
+        allReportRows = await res.json();
 
-        if (!rows.length) {
-            container.innerHTML = `<div class="text-center py-14 text-slate-400">
-                <i class="fas fa-chart-bar text-4xl mb-3 text-slate-300 block"></i>
-                <p class="text-sm">Hali hech qanday imtihon topshirilmagan</p>
-            </div>`;
-            return;
-        }
-
-        // ── Aggregate stats ────────────────────────────────────
-        const total    = rows.length;
-        const passedN  = rows.filter(r => r.passed).length;
-        const failedN  = total - passedN;
-        const avgScore = Math.round(rows.reduce((a, r) => a + (r.score || 0), 0) / total);
-
-        // ── Per-subject breakdown ──────────────────────────────
-        const subjectMap = {};
-        rows.forEach(r => {
-            const name = r.subject || '—';
-            if (!subjectMap[name]) subjectMap[name] = { name, total: 0, passed: 0, scores: [] };
-            subjectMap[name].total++;
-            if (r.passed) subjectMap[name].passed++;
-            subjectMap[name].scores.push(r.score || 0);
-        });
-        const subjectRows = Object.values(subjectMap)
-            .map(s => ({
-                ...s,
-                failed:   s.total - s.passed,
-                avgScore: Math.round(s.scores.reduce((a, b) => a + b, 0) / s.scores.length),
-                passRate: Math.round((s.passed / s.total) * 100)
-            }))
-            .sort((a, b) => b.total - a.total);
-
-        // ── Per-class breakdown ────────────────────────────────
-        const classMap = {};
-        rows.forEach(r => {
-            const cls = r.student?.className || 'Sinfsiz';
-            if (!classMap[cls]) classMap[cls] = { cls, total: 0, passed: 0 };
-            classMap[cls].total++;
-            if (r.passed) classMap[cls].passed++;
-        });
-        const classRows = Object.values(classMap)
-            .map(c => ({ ...c, passRate: Math.round((c.passed / c.total) * 100) }))
-            .sort((a, b) => b.total - a.total);
-
-        container.innerHTML = `
-        <!-- ── Summary stats ── -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-            <div class="bg-blue-50 rounded-2xl p-4 text-center border border-blue-100">
-                <p class="text-3xl font-bold text-blue-700">${total}</p>
-                <p class="text-xs text-slate-500 mt-1 font-medium">Jami topshirishlar</p>
-            </div>
-            <div class="bg-emerald-50 rounded-2xl p-4 text-center border border-emerald-100">
-                <p class="text-3xl font-bold text-emerald-700">${passedN}</p>
-                <p class="text-xs text-slate-500 mt-1 font-medium">O'tdi ✓</p>
-            </div>
-            <div class="bg-red-50 rounded-2xl p-4 text-center border border-red-100">
-                <p class="text-3xl font-bold text-red-600">${failedN}</p>
-                <p class="text-xs text-slate-500 mt-1 font-medium">O'tmadi ✗</p>
-            </div>
-            <div class="bg-violet-50 rounded-2xl p-4 text-center border border-violet-100">
-                <p class="text-3xl font-bold text-violet-700">${avgScore}%</p>
-                <p class="text-xs text-slate-500 mt-1 font-medium">O'rtacha ball</p>
-            </div>
-        </div>
-
-        <!-- ── Subject breakdown ── -->
-        <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2 text-sm">
-            <i class="fas fa-book text-slate-400"></i>Fanlar bo'yicha tahlil
-        </h3>
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden mb-6">
-            <div class="overflow-x-auto">
-                <table class="min-w-full">
-                    <thead>
-                        <tr class="bg-slate-50 border-b border-slate-100">
-                            <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Fan</th>
-                            <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">Topshirdi</th>
-                            <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">O'tdi</th>
-                            <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">O'tmadi</th>
-                            <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">O'rtacha</th>
-                            <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide hidden md:table-cell">O'tish darajasi</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                        ${subjectRows.map(s => `
-                        <tr class="hover:bg-slate-50 transition">
-                            <td class="px-5 py-3 text-sm font-semibold text-slate-800">${escHtml(s.name)}</td>
-                            <td class="px-5 py-3 text-center text-sm text-slate-600">${s.total}</td>
-                            <td class="px-5 py-3 text-center">
-                                <span class="text-sm font-bold text-emerald-600">${s.passed}</span>
-                            </td>
-                            <td class="px-5 py-3 text-center">
-                                <span class="text-sm font-bold text-red-500">${s.failed}</span>
-                            </td>
-                            <td class="px-5 py-3 text-center text-sm font-bold ${s.avgScore >= 60 ? 'text-emerald-600' : 'text-red-500'}">${s.avgScore}%</td>
-                            <td class="px-5 py-3 hidden md:table-cell">
-                                <div class="flex items-center gap-2">
-                                    <div class="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
-                                        <div class="h-full rounded-full transition-all ${s.passRate >= 60 ? 'bg-emerald-400' : 'bg-amber-400'}"
-                                            style="width:${s.passRate}%"></div>
-                                    </div>
-                                    <span class="text-xs font-semibold text-slate-600 w-9 text-right">${s.passRate}%</span>
-                                </div>
-                            </td>
-                        </tr>`).join('')}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-        <!-- ── Class breakdown ── -->
-        ${classRows.length > 1 ? `
-        <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2 text-sm">
-            <i class="fas fa-users text-slate-400"></i>Sinflar bo'yicha
-        </h3>
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden mb-6">
-            <div class="overflow-x-auto">
-                <table class="min-w-full">
-                    <thead>
-                        <tr class="bg-slate-50 border-b border-slate-100">
-                            <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Sinf</th>
-                            <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">Topshirdi</th>
-                            <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">O'tdi</th>
-                            <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide hidden sm:table-cell">O'tish darajasi</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                        ${classRows.map(c => `
-                        <tr class="hover:bg-slate-50 transition">
-                            <td class="px-5 py-3 text-sm font-semibold text-slate-800">${escHtml(c.cls)}</td>
-                            <td class="px-5 py-3 text-center text-sm text-slate-600">${c.total}</td>
-                            <td class="px-5 py-3 text-center">
-                                <span class="text-sm font-bold ${c.passed === c.total ? 'text-emerald-600' : 'text-amber-600'}">${c.passed}/${c.total}</span>
-                            </td>
-                            <td class="px-5 py-3 hidden sm:table-cell">
-                                <div class="flex items-center gap-2">
-                                    <div class="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden max-w-[120px]">
-                                        <div class="h-full rounded-full ${c.passRate >= 60 ? 'bg-emerald-400' : 'bg-amber-400'}"
-                                            style="width:${c.passRate}%"></div>
-                                    </div>
-                                    <span class="text-xs font-semibold text-slate-600">${c.passRate}%</span>
-                                </div>
-                            </td>
-                        </tr>`).join('')}
-                    </tbody>
-                </table>
-            </div>
-        </div>` : ''}
-
-        <!-- ── All sessions grouped by student ── -->
-        <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2 text-sm">
-            <i class="fas fa-list-ul text-slate-400"></i>
-            Talabalar bo'yicha
-            <span class="text-xs font-normal text-slate-400 ml-1">(${total} ta topshirish)</span>
-        </h3>
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-            <div class="overflow-x-auto">
-                <table class="min-w-full">
-                    <thead>
-                        <tr class="bg-slate-50 border-b border-slate-100">
-                            <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Fan</th>
-                            <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">Ball</th>
-                            <th class="px-5 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">Natija</th>
-                            <th class="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide hidden lg:table-cell">Sana</th>
-                            <th class="px-5 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">Ko'rish</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100" id="rpt-sessions-body">
-                        ${(() => {
-                            // Group by student — use 'rpt_' prefix to avoid ID clash with resultsTableBody
-                            const grouped = new Map();
-                            rows.forEach(r => {
-                                const uid = r.student?._id || r.student?.id || '__unknown__';
-                                if (!grouped.has(uid)) grouped.set(uid, { student: r.student, sessions: [] });
-                                grouped.get(uid).sessions.push(r);
-                            });
-
-                            let html = '';
-                            grouped.forEach((g, uid) => {
-                                const student  = g.student || {};
-                                const sessions = g.sessions;
-                                const fullName = [student.firstName, student.lastName].filter(Boolean).join(' ') || student.username || '—';
-                                const passedN  = sessions.filter(s => s.passed).length;
-                                const totalN   = sessions.length;
-                                const avgScore = Math.round(sessions.reduce((a, s) => a + (s.score || 0), 0) / totalN);
-                                const allPassed = passedN === totalN;
-                                const safeUid  = 'rpt' + escHtml(uid).replace(/[^a-zA-Z0-9]/g, '_');
-
-                                html += `
-                                <tr class="hover:bg-slate-50 transition cursor-pointer select-none"
-                                    onclick="toggleStudentRows('${safeUid}')">
-                                    <td class="px-5 py-3.5" colspan="5">
-                                        <div class="flex items-center gap-3 flex-wrap">
-                                            <i id="chevron-${safeUid}"
-                                               class="fas fa-chevron-right text-xs text-slate-400 flex-shrink-0 transition-transform duration-150"></i>
-                                            <div class="flex-1 min-w-0">
-                                                <p class="text-sm font-semibold text-slate-800">${escHtml(fullName)}</p>
-                                                <p class="text-xs font-mono text-slate-400">${escHtml(student.username || '')}</p>
-                                            </div>
-                                            <span class="text-xs text-slate-500 hidden sm:block">${escHtml(student.className || '—')}</span>
-                                            <div class="flex items-center gap-3 ml-auto flex-shrink-0 text-xs">
-                                                <span class="text-slate-500">${totalN} ta fan</span>
-                                                <span class="font-semibold ${allPassed ? 'text-emerald-600' : 'text-amber-600'}">${passedN}/${totalN} o'tdi</span>
-                                                <span class="font-bold ${avgScore >= 60 ? 'text-emerald-600' : 'text-red-500'}">~${avgScore}%</span>
-                                            </div>
-                                        </div>
-                                    </td>
-                                </tr>`;
-
-                                sessions.forEach(s => {
-                                    const date   = s.completedAt ? new Date(s.completedAt).toLocaleString('uz-UZ') : '—';
-                                    const passed = s.passed;
-                                    const score  = s.score ?? '?';
-                                    const sid    = escHtml(String(s.id || ''));
-
-                                    html += `
-                                <tr class="student-detail hidden bg-slate-50/60 border-t border-slate-100"
-                                    id="detail-row-${safeUid}">
-                                    <td class="pl-14 pr-5 py-2.5">
-                                        <span class="text-sm font-medium text-blue-700">${escHtml(s.subject || '—')}</span>
-                                    </td>
-                                    <td class="px-5 py-2.5 text-center">
-                                        <span class="text-sm font-bold ${passed ? 'text-emerald-600' : 'text-red-500'}">${score}%</span>
-                                        <span class="text-xs text-slate-400 block">${s.correctAnswers ?? 0}/${s.totalQuestions ?? 0}</span>
-                                    </td>
-                                    <td class="px-5 py-2.5 text-center">
-                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold
-                                            ${passed ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'}">
-                                            <i class="fas ${passed ? 'fa-circle-check' : 'fa-circle-xmark'} text-[9px]"></i>
-                                            ${passed ? "O'tdi" : "O'tmadi"}
-                                        </span>
-                                    </td>
-                                    <td class="px-5 py-2.5 text-xs text-slate-400 hidden lg:table-cell whitespace-nowrap">${escHtml(date)}</td>
-                                    <td class="px-5 py-2.5 text-right">
-                                        <button data-sid="${sid}"
-                                            onclick="viewSessionReport(this.dataset.sid)" title="Batafsil"
-                                            class="w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 flex items-center justify-center text-xs transition ml-auto">
-                                            <i class="fas fa-magnifying-glass"></i>
-                                        </button>
-                                    </td>
-                                </tr>`;
-                                });
-                            });
-                            return html;
-                        })()}
-                    </tbody>
-                </table>
-            </div>
-        </div>`;
+        populateReportFilterOptions(allReportRows);
+        renderFilteredReports();
     } catch (err) {
         if (err.message !== 'Unauthorized') showToast('Hisobotlarni yuklashda xato', 'error');
-        container.innerHTML = `<div class="text-center py-10 text-red-400 text-sm">
+        container.innerHTML = `<div class="bg-white rounded-[14px] border border-[#e7e7ea] text-center py-10 text-[#dc2626] text-sm">
             <i class="fas fa-exclamation-circle text-2xl mb-2 block"></i>
             Hisobotlarni yuklab bo'lmadi
         </div>`;
     }
+}
+
+function populateReportFilterOptions(rows) {
+    const monthEl   = document.getElementById('reportsMonthFilter');
+    const classEl   = document.getElementById('reportsClassFilter');
+    const subjectEl = document.getElementById('reportsSubjectFilter');
+
+    const months   = [...new Set(rows.map(r => r.examMonth).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+    const classes  = [...new Set(rows.map(r => (r.student?.className || '').trim() || 'Sinfsiz'))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true }));
+    const subjects = [...new Set(rows.map(r => r.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz'));
+
+    if (monthEl) {
+        const prev = monthEl.value || 'all';
+        monthEl.innerHTML = '<option value="all">Barcha oylar</option>' +
+            months.map(m => `<option value="${escHtml(m)}">${escHtml(formatMonthLabel(m))} (${escHtml(m)})</option>`).join('');
+        monthEl.value = months.includes(prev) ? prev : 'all';
+    }
+    if (classEl) {
+        const prev = classEl.value || 'all';
+        classEl.innerHTML = '<option value="all">Barcha sinflar</option>' +
+            classes.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+        classEl.value = classes.includes(prev) ? prev : 'all';
+    }
+    if (subjectEl) {
+        const prev = subjectEl.value || 'all';
+        subjectEl.innerHTML = '<option value="all">Barcha fanlar</option>' +
+            subjects.map(s => `<option value="${escHtml(s)}">${escHtml(s)}</option>`).join('');
+        subjectEl.value = subjects.includes(prev) ? prev : 'all';
+    }
+}
+
+function clearReportsFilters() {
+    const m = document.getElementById('reportsMonthFilter');
+    const c = document.getElementById('reportsClassFilter');
+    const s = document.getElementById('reportsSubjectFilter');
+    const q = document.getElementById('reportsSearch');
+    if (m) m.value = 'all';
+    if (c) c.value = 'all';
+    if (s) s.value = 'all';
+    if (q) q.value = '';
+    renderFilteredReports();
+}
+
+function renderFilteredReports() {
+    const container = document.getElementById('reportsList');
+    if (!container) return;
+
+    const monthVal   = document.getElementById('reportsMonthFilter')?.value || 'all';
+    const classVal   = document.getElementById('reportsClassFilter')?.value || 'all';
+    const subjectVal = document.getElementById('reportsSubjectFilter')?.value || 'all';
+    const searchVal  = (document.getElementById('reportsSearch')?.value || '').trim().toLowerCase();
+
+    const rows = allReportRows.filter(r => {
+        if (monthVal !== 'all' && r.examMonth !== monthVal) return false;
+        const cls = (r.student?.className || '').trim() || 'Sinfsiz';
+        if (classVal !== 'all' && cls !== classVal) return false;
+        if (subjectVal !== 'all' && r.subject !== subjectVal) return false;
+        if (searchVal) {
+            const hay = `${r.student?.firstName || ''} ${r.student?.lastName || ''} ${r.student?.username || ''} ${cls} ${r.subject || ''}`.toLowerCase();
+            if (!hay.includes(searchVal)) return false;
+        }
+        return true;
+    });
+
+    if (!rows.length) {
+        container.innerHTML = `<div class="bg-white rounded-[14px] border border-[#e7e7ea] text-center py-14 text-[#6b6b76]">
+            <i class="fas fa-chart-bar text-3xl mb-3 text-[#a1a1aa] block"></i>
+            <p class="text-sm font-medium">Tanlangan filtr bo'yicha hisobotlar topilmadi</p>
+        </div>`;
+        return;
+    }
+
+    const total    = rows.length;
+    const passedN  = rows.filter(r => r.passed).length;
+    const failedN  = total - passedN;
+    const passRate = Math.round((passedN / total) * 100);
+    const avgScore = Math.round(rows.reduce((a, r) => a + (r.score || 0), 0) / total);
+    const uniqueStudents = new Set(rows.map(r => String(r.student?._id || r.student?.id || ''))).size;
+
+    // Per-subject breakdown
+    const subjectMap = new Map();
+    for (const r of rows) {
+        const name = r.subject || '—';
+        if (!subjectMap.has(name)) subjectMap.set(name, { name, total: 0, passed: 0, totalScore: 0 });
+        const item = subjectMap.get(name);
+        item.total++;
+        if (r.passed) item.passed++;
+        item.totalScore += r.score || 0;
+    }
+    const subjectRows = [...subjectMap.values()].map(s => ({
+        ...s,
+        failed: s.total - s.passed,
+        avgScore: Math.round(s.totalScore / s.total),
+        passRate: Math.round((s.passed / s.total) * 100)
+    })).sort((a, b) => b.avgScore - a.avgScore || b.total - a.total);
+
+    // Per-class breakdown
+    const classMap = new Map();
+    for (const r of rows) {
+        const cls = (r.student?.className || '').trim() || 'Sinfsiz';
+        const uid = String(r.student?._id || r.student?.id || '');
+        if (!classMap.has(cls)) classMap.set(cls, { cls, total: 0, passed: 0, totalScore: 0, students: new Set() });
+        const item = classMap.get(cls);
+        item.total++;
+        if (r.passed) item.passed++;
+        item.totalScore += r.score || 0;
+        if (uid) item.students.add(uid);
+    }
+    const classRows = [...classMap.values()].map(c => ({
+        cls: c.cls,
+        studentCount: c.students.size,
+        total: c.total,
+        passed: c.passed,
+        avgScore: Math.round(c.totalScore / c.total),
+        passRate: Math.round((c.passed / c.total) * 100)
+    })).sort((a, b) => b.avgScore - a.avgScore || b.total - a.total);
+
+    // Group by student
+    const studentMap = new Map();
+    for (const r of rows) {
+        const uid = String(r.student?._id || r.student?.id || '__unknown__');
+        if (!studentMap.has(uid)) studentMap.set(uid, { student: r.student || {}, sessions: [] });
+        studentMap.get(uid).sessions.push(r);
+    }
+    const studentGroups = [...studentMap.entries()].map(([uid, g]) => {
+        const fullName = [g.student.firstName, g.student.lastName].filter(Boolean).join(' ') || g.student.username || '—';
+        const passedCount = g.sessions.filter(s => s.passed).length;
+        const avg = Math.round(g.sessions.reduce((a, s) => a + (s.score || 0), 0) / g.sessions.length);
+        return {
+            uid,
+            safeUid: 'rpt_' + uid.replace(/[^a-zA-Z0-9]/g, '_'),
+            student: g.student,
+            fullName,
+            className: (g.student.className || '').trim() || 'Sinfsiz',
+            sessions: g.sessions,
+            passedCount,
+            avgScore: avg
+        };
+    }).sort((a, b) => b.avgScore - a.avgScore || a.fullName.localeCompare(b.fullName, 'uz'));
+
+    container.innerHTML = `
+    <!-- KPI summary strip -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] p-4 flex items-center justify-between">
+            <div>
+                <p class="text-xs font-semibold text-[#6b6b76]">Jami topshirishlar</p>
+                <p class="text-2xl font-bold text-[#2b2d33] mt-1 font-mono">${total}</p>
+                <p class="text-[11px] text-[#6b6b76] mt-0.5">${uniqueStudents} nafar o'quvchi</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-[#e8edfd] text-[#2447d6] flex items-center justify-center"><i class="fas fa-file-lines"></i></div>
+        </div>
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] p-4 flex items-center justify-between">
+            <div>
+                <p class="text-xs font-semibold text-[#6b6b76]">O'tganlar</p>
+                <p class="text-2xl font-bold text-[#15803d] mt-1 font-mono">${passedN}</p>
+                <p class="text-[11px] text-[#15803d] mt-0.5">${passRate}% muvaffaqiyat</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-[#ecfdf3] text-[#15803d] flex items-center justify-center"><i class="fas fa-circle-check"></i></div>
+        </div>
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] p-4 flex items-center justify-between">
+            <div>
+                <p class="text-xs font-semibold text-[#6b6b76]">O'tmaganlar</p>
+                <p class="text-2xl font-bold text-[#dc2626] mt-1 font-mono">${failedN}</p>
+                <p class="text-[11px] text-[#6b6b76] mt-0.5">${100 - passRate}% ulush</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-[#fef2f2] text-[#dc2626] flex items-center justify-center"><i class="fas fa-circle-xmark"></i></div>
+        </div>
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] p-4 flex items-center justify-between">
+            <div>
+                <p class="text-xs font-semibold text-[#6b6b76]">O'rtacha ball</p>
+                <p class="text-2xl font-bold text-[#2b2d33] mt-1 font-mono">${avgScore}%</p>
+                <p class="text-[11px] text-[#6b6b76] mt-0.5">${subjectRows.length} ta fan kesimida</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-[#f4f4f5] text-[#2b2d33] flex items-center justify-center"><i class="fas fa-chart-line"></i></div>
+        </div>
+    </div>
+
+    <!-- Subject & Class side-by-side analytics -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-[#e7e7ea] flex items-center justify-between">
+                <h3 class="font-bold text-sm text-[#2b2d33] flex items-center gap-2">
+                    <i class="fas fa-book text-[#2447d6]"></i>Fanlar bo'yicha tahlil
+                </h3>
+                <span class="text-xs text-[#6b6b76]">${subjectRows.length} ta fan</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full">
+                    <thead>
+                        <tr class="bg-[#f7f7f8] border-b border-[#e7e7ea]">
+                            <th class="px-4 py-2.5 text-left text-[11px] font-semibold text-[#6b6b76] uppercase">Fan</th>
+                            <th class="px-3 py-2.5 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">Soni</th>
+                            <th class="px-3 py-2.5 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">O'tdi / Yiqildi</th>
+                            <th class="px-3 py-2.5 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">O'rtacha</th>
+                            <th class="px-4 py-2.5 text-left text-[11px] font-semibold text-[#6b6b76] uppercase">O'tish %</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[#e7e7ea]">
+                        ${subjectRows.map(s => `
+                        <tr class="hover:bg-[#f7f7f8]/70">
+                            <td class="px-4 py-3 text-sm font-semibold text-[#2b2d33]">${escHtml(s.name)}</td>
+                            <td class="px-3 py-3 text-center text-sm font-mono text-[#6b6b76]">${s.total}</td>
+                            <td class="px-3 py-3 text-center text-xs font-mono">
+                                <span class="text-[#15803d] font-bold">${s.passed}</span>
+                                <span class="text-[#a1a1aa] mx-0.5">/</span>
+                                <span class="text-[#dc2626] font-bold">${s.failed}</span>
+                            </td>
+                            <td class="px-3 py-3 text-center text-sm font-mono font-bold ${s.avgScore >= 60 ? 'text-[#15803d]' : 'text-[#dc2626]'}">${s.avgScore}%</td>
+                            <td class="px-4 py-3">
+                                <div class="flex items-center gap-2">
+                                    <div class="flex-1 h-1.5 bg-[#e7e7ea] rounded-full overflow-hidden min-w-[60px]">
+                                        <div class="h-full rounded-full ${s.passRate >= 60 ? 'bg-emerald-500' : 'bg-amber-500'}" style="width:${s.passRate}%"></div>
+                                    </div>
+                                    <span class="text-xs font-mono text-[#6b6b76] w-9 text-right">${s.passRate}%</span>
+                                </div>
+                            </td>
+                        </tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-[#e7e7ea] flex items-center justify-between">
+                <h3 class="font-bold text-sm text-[#2b2d33] flex items-center gap-2">
+                    <i class="fas fa-school text-[#2447d6]"></i>Sinflar bo'yicha tahlil
+                </h3>
+                <span class="text-xs text-[#6b6b76]">${classRows.length} ta sinf</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full">
+                    <thead>
+                        <tr class="bg-[#f7f7f8] border-b border-[#e7e7ea]">
+                            <th class="px-4 py-2.5 text-left text-[11px] font-semibold text-[#6b6b76] uppercase">Sinf</th>
+                            <th class="px-3 py-2.5 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">O'quvchi</th>
+                            <th class="px-3 py-2.5 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">O'tdi</th>
+                            <th class="px-3 py-2.5 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">O'rtacha</th>
+                            <th class="px-4 py-2.5 text-left text-[11px] font-semibold text-[#6b6b76] uppercase">O'tish %</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[#e7e7ea]">
+                        ${classRows.map(c => `
+                        <tr class="hover:bg-[#f7f7f8]/70">
+                            <td class="px-4 py-3 text-sm font-semibold text-[#2b2d33]">${escHtml(c.cls)}</td>
+                            <td class="px-3 py-3 text-center text-sm font-mono text-[#6b6b76]">${c.studentCount}</td>
+                            <td class="px-3 py-3 text-center text-xs font-mono font-semibold text-[#2b2d33]">${c.passed}/${c.total}</td>
+                            <td class="px-3 py-3 text-center text-sm font-mono font-bold ${c.avgScore >= 60 ? 'text-[#15803d]' : 'text-[#dc2626]'}">${c.avgScore}%</td>
+                            <td class="px-4 py-3">
+                                <div class="flex items-center gap-2">
+                                    <div class="flex-1 h-1.5 bg-[#e7e7ea] rounded-full overflow-hidden min-w-[60px]">
+                                        <div class="h-full rounded-full ${c.passRate >= 60 ? 'bg-emerald-500' : 'bg-amber-500'}" style="width:${c.passRate}%"></div>
+                                    </div>
+                                    <span class="text-xs font-mono text-[#6b6b76] w-9 text-right">${c.passRate}%</span>
+                                </div>
+                            </td>
+                        </tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Students detailed report table with matching columns -->
+    <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-[#e7e7ea] flex items-center justify-between">
+            <h3 class="font-bold text-sm text-[#2b2d33] flex items-center gap-2">
+                <i class="fas fa-user-graduate text-[#2447d6]"></i>O'quvchilar bo'yicha hisobot
+            </h3>
+            <span class="text-xs text-[#6b6b76]">${studentGroups.length} nafar o'quvchi · Fanlarni ochish uchun qatorni bosing</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full">
+                <thead>
+                    <tr class="bg-[#f7f7f8] border-b border-[#e7e7ea]">
+                        <th class="px-5 py-3 text-left text-[11px] font-semibold text-[#6b6b76] uppercase">O'quvchi</th>
+                        <th class="px-4 py-3 text-left text-[11px] font-semibold text-[#6b6b76] uppercase">Sinf</th>
+                        <th class="px-4 py-3 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">Fanlar</th>
+                        <th class="px-4 py-3 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">O'rtacha ball</th>
+                        <th class="px-4 py-3 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">Holat</th>
+                        <th class="px-5 py-3 text-right text-[11px] font-semibold text-[#6b6b76] uppercase">Batafsil</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-[#e7e7ea]">
+                    ${studentGroups.map(g => {
+                        const allPassed = g.passedCount === g.sessions.length;
+                        return `
+                        <tr onclick="toggleReportDetails('${g.safeUid}')" class="hover:bg-[#f7f7f8] transition cursor-pointer select-none">
+                            <td class="px-5 py-3.5">
+                                <div class="flex items-center gap-2.5">
+                                    <i id="rpt-chev-${g.safeUid}" class="fas fa-chevron-right text-[11px] text-[#a1a1aa] transition-transform duration-150"></i>
+                                    <div>
+                                        <p class="text-sm font-semibold text-[#2b2d33]">${escHtml(g.fullName)}</p>
+                                        <p class="text-xs font-mono text-[#6b6b76]">${escHtml(g.student.username || '')}</p>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-4 py-3.5 text-sm text-[#6b6b76]">${escHtml(g.className)}</td>
+                            <td class="px-4 py-3.5 text-center text-sm font-mono text-[#2b2d33]">${g.sessions.length} ta</td>
+                            <td class="px-4 py-3.5 text-center">
+                                <span class="text-sm font-mono font-bold ${g.avgScore >= 60 ? 'text-[#15803d]' : 'text-[#dc2626]'}">${g.avgScore}%</span>
+                            </td>
+                            <td class="px-4 py-3.5 text-center">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${allPassed ? 'bg-[#ecfdf3] text-[#15803d]' : 'bg-[#fffbeb] text-[#b45309]'}">
+                                    ${g.passedCount}/${g.sessions.length} o'tdi
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 text-right">
+                                <span class="text-xs font-semibold text-[#2447d6]">Ochish</span>
+                            </td>
+                        </tr>
+                        <tr id="rpt-panel-${g.safeUid}" class="hidden bg-[#f7f7f8]">
+                            <td colspan="6" class="px-6 py-3">
+                                <div class="bg-white rounded-[10px] border border-[#e7e7ea] overflow-hidden">
+                                    <table class="min-w-full">
+                                        <thead>
+                                            <tr class="bg-[#f7f7f8] border-b border-[#e7e7ea] text-[10px] font-semibold text-[#6b6b76] uppercase">
+                                                <th class="px-4 py-2 text-left">Fan</th>
+                                                <th class="px-3 py-2 text-left">Oy</th>
+                                                <th class="px-3 py-2 text-center">Ball</th>
+                                                <th class="px-3 py-2 text-center">To'g'ri</th>
+                                                <th class="px-3 py-2 text-center">Natija</th>
+                                                <th class="px-3 py-2 text-left hidden md:table-cell">Sana</th>
+                                                <th class="px-4 py-2 text-right">Savollar</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-[#e7e7ea]">
+                                            ${g.sessions.map(s => {
+                                                const dt = s.completedAt ? new Date(s.completedAt).toLocaleString('uz-UZ') : '—';
+                                                return `
+                                                <tr class="hover:bg-[#f7f7f8]/70">
+                                                    <td class="px-4 py-2.5 text-xs font-semibold text-[#2b2d33]">${escHtml(s.subject || '—')}</td>
+                                                    <td class="px-3 py-2.5 text-xs text-[#6b6b76]">${escHtml(s.examMonth ? formatMonthLabel(s.examMonth) : '—')}</td>
+                                                    <td class="px-3 py-2.5 text-center text-xs font-mono font-bold ${s.passed ? 'text-[#15803d]' : 'text-[#dc2626]'}">${s.score ?? 0}%</td>
+                                                    <td class="px-3 py-2.5 text-center text-xs font-mono text-[#6b6b76]">${s.correctAnswers ?? 0}/${s.totalQuestions ?? 0}</td>
+                                                    <td class="px-3 py-2.5 text-center">
+                                                        <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${s.passed ? 'bg-[#ecfdf3] text-[#15803d]' : 'bg-[#fef2f2] text-[#dc2626]'}">
+                                                            ${s.passed ? "O'tdi" : "O'tmadi"}
+                                                        </span>
+                                                    </td>
+                                                    <td class="px-3 py-2.5 text-xs text-[#6b6b76] hidden md:table-cell">${escHtml(dt)}</td>
+                                                    <td class="px-4 py-2.5 text-right">
+                                                        <button type="button" data-sid="${escHtml(String(s.id || ''))}"
+                                                            onclick="event.stopPropagation(); viewSessionReport(this.dataset.sid)"
+                                                            class="text-xs font-semibold text-[#2447d6] bg-[#e8edfd] hover:bg-blue-100 px-2.5 py-1 rounded-[6px] transition">
+                                                            Ko'rish
+                                                        </button>
+                                                    </td>
+                                                </tr>`;
+                                            }).join('')}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </td>
+                        </tr>`;
+                    }).join('')}
+                </tbody>
+            </table>
+        </div>
+    </div>`;
+}
+
+function toggleReportDetails(safeUid) {
+    const panel = document.getElementById(`rpt-panel-${safeUid}`);
+    const chev  = document.getElementById(`rpt-chev-${safeUid}`);
+    if (!panel) return;
+    const isHidden = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !isHidden);
+    if (chev) chev.style.transform = isHidden ? 'rotate(90deg)' : '';
 }
 
 async function viewUserHistory(userId) {
@@ -2296,49 +2421,69 @@ async function viewUserHistory(userId) {
     }
 }
 
-function showReport(report) {
+let currentReportData = null;
+
+function showReport(report, onlyWrong = false) {
+    currentReportData = report;
     const session = report.session;
     const pct     = session.score || 0;
-    const passed  = pct >= 60;
+    const passed  = typeof session.passed === 'boolean' ? session.passed : pct >= 60;
+    const studentName = [session.student?.firstName, session.student?.lastName].filter(Boolean).join(' ') || session.student?.username || '—';
+    const timeMin = session.timeUsed ? `${Math.floor(session.timeUsed / 60)} daq ${session.timeUsed % 60} son` : '—';
+    const items = (report.detailedResults || []).map((r, i) => ({ ...r, num: i + 1 }));
+    const visibleItems = onlyWrong ? items.filter(r => !r.isCorrect) : items;
 
     document.getElementById('reportContent').innerHTML = `
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-            <div class="bg-slate-50 rounded-xl p-3">
-                <p class="text-xs text-slate-500 mb-1">Talaba</p>
-                <p class="text-sm font-semibold">${escHtml(session.student?.firstName || '')} ${escHtml(session.student?.lastName || '')}</p>
-                <p class="text-xs text-slate-400 font-mono">${escHtml(session.student?.username || '')}</p>
+            <div class="bg-[#f7f7f8] border border-[#e7e7ea] rounded-[12px] p-3">
+                <p class="text-[11px] font-semibold text-[#6b6b76] uppercase mb-1">Talaba</p>
+                <p class="text-sm font-semibold text-[#2b2d33] truncate">${escHtml(studentName)}</p>
+                <p class="text-xs text-[#6b6b76] font-mono">${escHtml(session.student?.className || '')} ${session.student?.username ? '· ' + escHtml(session.student.username) : ''}</p>
             </div>
-            <div class="bg-slate-50 rounded-xl p-3">
-                <p class="text-xs text-slate-500 mb-1">Fan</p>
-                <p class="text-sm font-semibold">${escHtml(session.subject || '—')}</p>
+            <div class="bg-[#f7f7f8] border border-[#e7e7ea] rounded-[12px] p-3">
+                <p class="text-[11px] font-semibold text-[#6b6b76] uppercase mb-1">Fan</p>
+                <p class="text-sm font-semibold text-[#2b2d33]">${escHtml(session.subject || '—')}</p>
+                <p class="text-xs text-[#6b6b76] mt-0.5">Sarflangan: ${escHtml(timeMin)}</p>
             </div>
-            <div class="bg-${passed ? 'emerald' : 'red'}-50 rounded-xl p-3">
-                <p class="text-xs text-slate-500 mb-1">Ball</p>
-                <p class="text-2xl font-bold ${passed ? 'text-emerald-600' : 'text-red-600'}">${pct}%</p>
+            <div class="border rounded-[12px] p-3 ${passed ? 'bg-[#ecfdf3] border-emerald-200/70' : 'bg-[#fef2f2] border-red-200/70'}">
+                <p class="text-[11px] font-semibold text-[#6b6b76] uppercase mb-1">Ball</p>
+                <p class="text-2xl font-bold font-mono ${passed ? 'text-[#15803d]' : 'text-[#dc2626]'}">${pct}%</p>
             </div>
-            <div class="bg-slate-50 rounded-xl p-3">
-                <p class="text-xs text-slate-500 mb-1">Natija</p>
-                <p class="text-sm font-semibold text-emerald-600">${session.correctAnswers || 0} to'g'ri</p>
-                <p class="text-sm font-semibold text-red-500">${session.wrongAnswers || 0} noto'g'ri</p>
+            <div class="bg-[#f7f7f8] border border-[#e7e7ea] rounded-[12px] p-3">
+                <p class="text-[11px] font-semibold text-[#6b6b76] uppercase mb-1">Natija</p>
+                <p class="text-sm font-semibold text-[#15803d]">${session.correctAnswers || 0} to'g'ri</p>
+                <p class="text-sm font-semibold text-[#dc2626]">${session.wrongAnswers || 0} noto'g'ri</p>
             </div>
         </div>
-        <h3 class="font-bold text-slate-800 mb-3">Batafsil natijalar</h3>
-        <div class="space-y-2">
-            ${(report.detailedResults || []).map((r, i) => `
-                <div class="flex items-start gap-3 p-3 rounded-xl border ${r.isCorrect ? 'border-emerald-200 bg-emerald-50' : 'border-red-200 bg-red-50'}">
+        <div class="flex items-center justify-between gap-2 mb-3">
+            <h3 class="font-bold text-sm text-[#2b2d33]">Savollar bo'yicha tahlil (${visibleItems.length}/${items.length})</h3>
+            <div class="inline-flex bg-[#f7f7f8] p-0.5 rounded-[8px] border border-[#e7e7ea]">
+                <button type="button" onclick="showReport(currentReportData, false)"
+                    class="px-2.5 py-1 rounded-[6px] text-xs font-semibold ${!onlyWrong ? 'bg-white text-[#2b2d33] shadow-sm' : 'text-[#6b6b76]'}">
+                    Barchasi
+                </button>
+                <button type="button" onclick="showReport(currentReportData, true)"
+                    class="px-2.5 py-1 rounded-[6px] text-xs font-semibold ${onlyWrong ? 'bg-white text-[#dc2626] shadow-sm' : 'text-[#6b6b76]'}">
+                    Faqat xatolar
+                </button>
+            </div>
+        </div>
+        <div class="space-y-2.5">
+            ${visibleItems.length ? visibleItems.map(r => `
+                <div class="flex items-start gap-3 p-3.5 rounded-[12px] border ${r.isCorrect ? 'border-emerald-200/80 bg-[#ecfdf3]/50' : 'border-red-200/80 bg-[#fef2f2]/60'}">
                     <div class="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5
-                        ${r.isCorrect ? 'bg-emerald-200 text-emerald-700' : 'bg-red-200 text-red-700'}">
+                        ${r.isCorrect ? 'bg-emerald-200 text-[#15803d]' : 'bg-red-200 text-[#dc2626]'}">
                         <i class="fas ${r.isCorrect ? 'fa-check' : 'fa-xmark'} text-xs"></i>
                     </div>
                     <div class="flex-1 min-w-0">
-                        <p class="text-sm font-semibold text-slate-800 mb-1">Q${i+1}: ${escHtml(r.questionText || '')}</p>
-                        <p class="text-xs ${r.isCorrect ? 'text-emerald-700' : 'text-red-600'}">
-                            Javob: <span class="font-semibold">${escHtml(r.selectedOptionText || 'Javob berilmagan')}</span>
+                        <p class="text-sm font-semibold text-[#2b2d33] mb-1">${r.num}-savol: ${escHtml(r.questionText || '')}</p>
+                        <p class="text-xs ${r.isCorrect ? 'text-[#15803d]' : 'text-[#dc2626]'}">
+                            Tanlangan javob: <span class="font-semibold">${escHtml(r.selectedOptionText || 'Javob berilmagan')}</span>
                         </p>
-                        ${!r.isCorrect ? `<p class="text-xs text-emerald-700 mt-0.5">To'g'ri: <span class="font-semibold">${escHtml(r.correctOptionText || '')}</span></p>` : ''}
+                        ${!r.isCorrect ? `<p class="text-xs text-[#15803d] mt-0.5">To'g'ri javob: <span class="font-semibold">${escHtml(r.correctOptionText || '')}</span></p>` : ''}
                     </div>
                 </div>
-            `).join('')}
+            `).join('') : '<p class="text-center text-xs text-[#6b6b76] py-6">Xato javoblar yo\'q 🎉</p>'}
         </div>
     `;
     document.getElementById('reportModal').classList.remove('hidden');

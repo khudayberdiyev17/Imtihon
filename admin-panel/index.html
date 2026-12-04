@@ -510,20 +510,56 @@
         </section>
 
         <!-- ── Reports Section ────────────────────────── -->
-        <section id="section-reports" class="hidden">
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                    <h3 class="font-bold text-slate-800">Test hisobotlari</h3>
-                    <select id="reportsMonthFilter" onchange="loadReports()"
-                        class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                        <option value="all">Barcha oylar</option>
-                    </select>
-                </div>
-                <div id="reportsList">
-                    <div class="text-center py-10 text-slate-500">
-                        <i class="fas fa-chart-bar text-3xl text-slate-300 mb-3"></i>
-                        <p class="text-sm">Hisobotlar yo‘q.</p>
+        <section id="section-reports" class="hidden space-y-5">
+            <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] p-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                    <div>
+                        <label class="block text-xs font-semibold text-[#6b6b76] mb-1.5">Oy (Stack)</label>
+                        <select id="reportsMonthFilter" onchange="renderFilteredReports()"
+                            class="w-full px-3 py-2 text-sm border border-[#d4d4d8] rounded-[10px] bg-white focus:outline-none focus:ring-2 focus:ring-[#2447d6]">
+                            <option value="all">Barcha oylar</option>
+                        </select>
                     </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-[#6b6b76] mb-1.5">Sinf</label>
+                        <select id="reportsClassFilter" onchange="renderFilteredReports()"
+                            class="w-full px-3 py-2 text-sm border border-[#d4d4d8] rounded-[10px] bg-white focus:outline-none focus:ring-2 focus:ring-[#2447d6]">
+                            <option value="all">Barcha sinflar</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-[#6b6b76] mb-1.5">Fan</label>
+                        <select id="reportsSubjectFilter" onchange="renderFilteredReports()"
+                            class="w-full px-3 py-2 text-sm border border-[#d4d4d8] rounded-[10px] bg-white focus:outline-none focus:ring-2 focus:ring-[#2447d6]">
+                            <option value="all">Barcha fanlar</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-[#6b6b76] mb-1.5">O'quvchi qidirish</label>
+                        <div class="relative">
+                            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-[#a1a1aa] text-xs"></i>
+                            <input type="text" id="reportsSearch" placeholder="Ism yoki ID..."
+                                oninput="renderFilteredReports()"
+                                class="w-full pl-8 pr-3 py-2 text-sm border border-[#d4d4d8] rounded-[10px] focus:outline-none focus:ring-2 focus:ring-[#2447d6]">
+                        </div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="clearReportsFilters()"
+                            class="flex-1 px-3 py-2 text-sm font-medium text-[#2b2d33] bg-[#f4f4f5] hover:bg-[#e7e7ea] rounded-[10px] transition">
+                            Tozala
+                        </button>
+                        <button type="button" onclick="loadReports()" title="Yangilash"
+                            class="px-3.5 py-2 text-sm font-semibold text-white bg-[#2447d6] hover:bg-[#1f3cb6] rounded-[10px] transition">
+                            <i class="fas fa-rotate-right"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="reportsList" class="space-y-5">
+                <div class="bg-white rounded-[14px] border border-[#e7e7ea] p-10 text-center text-[#6b6b76]">
+                    <i class="fas fa-chart-bar text-3xl text-[#a1a1aa] mb-3"></i>
+                    <p class="text-sm">Hisobotlar yuklanmoqda...</p>
                 </div>
             </div>
         </section>

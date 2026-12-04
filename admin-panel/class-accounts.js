@@ -73,20 +73,26 @@ async function createClassAccounts(event) {
   } finally {classAccountsBusy = false;classAccountEl('create').disabled = false;}
 }
 
+function formatClassCardLabel(className) {
+  const cls = String(className || '').trim();
+  if (!cls) return 'Sinf';
+  return /sinf/i.test(cls) ? cls : `${cls}-sinf`;
+}
+
 function classCardsDocument(cards) {
   const content = [];
   for (let offset = 0; offset < cards.length; offset += 8) {
     const body = [];
     for (let i = offset; i < Math.min(offset + 8, cards.length); i += 2) {
       body.push([cards[i],cards[i+1]].map((card, col) => card ? {margin:[14,12,14,12],stack:[
-        {text:'IMTIHON TIZIMI',fontSize:10,color:'#2563eb',bold:true},
-        {text:`${card.className} · Kartochka ${i + col + 1}`,fontSize:12,margin:[0,5,0,10]},
-        {text:'ID: ' + card.username,fontSize:18,bold:true,margin:[0,0,0,6]},
-        {text:'Parol: ' + card.password,fontSize:14},
-        {text:'Kirgach ism va familiyangizni kiriting.',fontSize:9,color:'#475569',margin:[0,12,0,0]}
+        {text:'IMTIHON TIZIMI',fontSize:10,color:'#2447d6',bold:true},
+        {text:`${formatClassCardLabel(card.className)}. Kartochka №${i + col + 1}`,fontSize:12,bold:true,color:'#2b2d33',margin:[0,5,0,10]},
+        {text:'ID: ' + card.username,fontSize:18,bold:true,color:'#2b2d33',margin:[0,0,0,6]},
+        {text:'Parol: ' + card.password,fontSize:14,color:'#2b2d33'},
+        {text:'Kirgach ism va familiyangizni kiriting.',fontSize:9,color:'#6b6b76',margin:[0,12,0,0]}
       ]} : {text:''}));
     }
-    content.push({pageBreak:offset ? 'before' : undefined,table:{widths:['*','*'],heights:155,dontBreakRows:true,body},layout:{hLineColor:()=> '#cbd5e1',vLineColor:()=> '#cbd5e1'}});
+    content.push({pageBreak:offset ? 'before' : undefined,table:{widths:['*','*'],heights:155,dontBreakRows:true,body},layout:{hLineColor:()=> '#e7e7ea',vLineColor:()=> '#e7e7ea'}});
   }
   return {pageSize:'A4',pageMargins:[28,28,28,28],defaultStyle:{font:'Roboto'},content};
 }

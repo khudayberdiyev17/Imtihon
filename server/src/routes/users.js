@@ -90,10 +90,21 @@ function genLogin() {
 }
 
 function genPassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-  let pwd = '';
-  for (let i = 0; i < 12; i++) pwd += chars[crypto.randomInt(chars.length)];
-  return pwd;
+  const letters = 'abcdefghjkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const all = letters + digits;
+  const chars = [
+    letters[crypto.randomInt(letters.length)],
+    digits[crypto.randomInt(digits.length)]
+  ];
+  for (let i = chars.length; i < 8; i++) {
+    chars.push(all[crypto.randomInt(all.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
 }
 
 const creatingClasses = new Set();
@@ -118,7 +129,7 @@ router.post('/class-accounts', authenticateAdmin, async (req, res) => {
     // Sequential hashing avoids a large CPU/memory spike on the small server.
     for (let i = 0; i < count; i++) {
       let username;
-      do {username = String(crypto.randomInt(1000000000, 10000000000));}
+      do {username = String(crypto.randomInt(10000000, 100000000));}
       while (await User.exists({username}));
       const password = genPassword();
       await User.create({username, password: await bcrypt.hash(password, 10), className: className.trim(),
