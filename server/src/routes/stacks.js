@@ -9,6 +9,7 @@ const {
   normalizeExamMonth,
   getStackStatus
 } = require('../utils/examCycle');
+const { validateAndNormalizeQuestions } = require('../utils/openGrading');
 
 function enrichStack(stack, statsByStack = {}) {
   const plain = typeof stack.toObject === 'function' ? stack.toObject() : stack;
@@ -215,12 +216,9 @@ router.post('/:id/subjects', authenticateAdmin, async (req, res) => {
     }
 
     if (name && totalTimeLimit) {
-      if (questions && questions.length > 0) {
-        for (const q of questions) {
-          if (!q.text || !q.options || q.options.length !== 4 || q.correctIndex === undefined) {
-            return res.status(400).json({ error: 'Invalid question format' });
-          }
-        }
+      const parsed = validateAndNormalizeQuestions(questions || []);
+      if (!parsed.valid) {
+        return res.status(400).json({ error: parsed.error || 'Invalid question format' });
       }
       const subject = new Subject({
         name,
@@ -230,7 +228,7 @@ router.post('/:id/subjects', authenticateAdmin, async (req, res) => {
           thresholdType:  passingThreshold?.thresholdType  || 'percent',
           thresholdValue: passingThreshold?.thresholdValue != null ? passingThreshold.thresholdValue : 60
         },
-        questions: questions || []
+        questions: parsed.questions
       });
       await subject.save();
       toAdd.push(subject._id);

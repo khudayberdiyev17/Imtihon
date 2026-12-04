@@ -473,7 +473,10 @@ async function startTest(subjectId, subjectName, timeLimitMin, stackId = null) {
     S.test.subjectId        = subjectId;
     S.test.subjectName      = subjectName;
     S.test.questions        = data.questions || [];
-    S.test.answers          = Object.fromEntries((data.answers || []).map(a => [a.questionIndex, a.selectedOption]));
+    S.test.answers          = Object.fromEntries((data.answers || []).map(a => [
+      a.questionIndex,
+      a.textAnswer !== undefined && a.textAnswer !== null ? a.textAnswer : a.selectedOption
+    ]));
     S.test.currentIndex     = 0;
     S.test.totalSeconds     = (data.totalTimeLimit || timeLimitMin) * 60;
     S.test.remainSeconds    = Math.max(0, Math.floor((data.remainingTime ?? (data.totalTimeLimit * 60000 - (Date.now()-data.startTime))) / 1000));
@@ -529,25 +532,59 @@ function renderQuestion(index) {
     img.src = '';
   }
 
-  // Options
+  // Options or Open Math Input
   const opts = $('options-list');
   opts.innerHTML = '';
   const letters = ['A', 'B', 'C', 'D'];
+  const isOpenQuestion = q.type === 'open';
 
-  (q.options || []).forEach((text, i) => {
-    const btn = document.createElement('button');
-    btn.className = 'option-btn';
-    btn.style.animationDelay = `${i * 55}ms`;
-    if (S.test.answers[index] === i) btn.classList.add('selected');
+  if (isOpenQuestion) {
+    const savedVal = typeof S.test.answers[index] === 'string' ? S.test.answers[index] : '';
+    const card = document.createElement('div');
+    card.className = 'open-answer-card';
+    card.innerHTML = `
+      <div class="open-answer-head">
+        <span class="open-answer-label">Javobingizni kiriting</span>
+        <span class="open-answer-badge">Yopiq test</span>
+      </div>
+      <input type="text" id="open-answer-input" class="open-answer-input"
+             placeholder="Masalan: 42, 1/2, 2x+4, √2..." autocomplete="off" spellcheck="false">
+      <div class="open-answer-preview">
+        <span>Kiritilgan: <strong id="open-answer-preview-text">—</strong></span>
+        <span>Klaviatura yoki pastdagi kalkulyatordan foydalaning</span>
+      </div>`;
+    opts.appendChild(card);
 
-    btn.innerHTML = `
-      <span class="opt-letter">${letters[i]}</span>
-      <span class="opt-text"></span>`;
+    const inp = $('open-answer-input');
+    inp.value = savedVal;
+    updateOpenAnswerPreview(savedVal);
+    inp.addEventListener('input', () => setOpenAnswer(index, inp.value));
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const totalQ = S.test.questions.length;
+        if (S.test.currentIndex < totalQ - 1) renderQuestion(S.test.currentIndex + 1);
+      }
+    });
+    setTimeout(() => inp.focus(), 40);
+    setMathKeypadVisible(true, true);
+  } else {
+    setMathKeypadVisible(false, false);
+    (q.options || []).forEach((text, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'option-btn';
+      btn.style.animationDelay = `${i * 55}ms`;
+      if (S.test.answers[index] === i) btn.classList.add('selected');
 
-    btn.querySelector('.opt-text').textContent = text;
-    btn.addEventListener('click', () => selectAnswer(index, i));
-    opts.appendChild(btn);
-  });
+      btn.innerHTML = `
+        <span class="opt-letter">${letters[i]}</span>
+        <span class="opt-text"></span>`;
+
+      btn.querySelector('.opt-text').textContent = text;
+      btn.addEventListener('click', () => selectAnswer(index, i));
+      opts.appendChild(btn);
+    });
+  }
 
   // Nav buttons
   $('btn-prev').disabled = index === 0;
@@ -555,6 +592,128 @@ function renderQuestion(index) {
 
   // Update dots
   updateDots(index);
+}
+
+function formatOpenPreview(val) {
+  if (!val || !val.trim()) return '—';
+  return val
+    .replace(/\^2\b/g, '²')
+    .replace(/\^3\b/g, '³')
+    .replace(/\*/g, '×')
+    .replace(/pi\b/gi, 'π')
+    .replace(/sqrt\(/gi, '√(');
+}
+
+function updateOpenAnswerPreview(val) {
+  const el = $('open-answer-preview-text');
+  if (el) el.textContent = formatOpenPreview(val);
+}
+
+function setOpenAnswer(qIndex, val) {
+  const str = String(val ?? '');
+  if (str.trim() === '') delete S.test.answers[qIndex];
+  else S.test.answers[qIndex] = str;
+  updateOpenAnswerPreview(str);
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveDraft, 300);
+  updateDots(S.test.currentIndex);
+}
+
+function setMathKeypadVisible(show, openDrawer = true) {
+  const wrap = $('math-keypad-wrap');
+  const drawer = $('math-keypad-drawer');
+  const caret = $('math-keypad-caret');
+  const toggle = $('math-keypad-toggle');
+  if (!wrap) return;
+  wrap.classList.toggle('hidden', !show);
+  if (!show) {
+    $('math-functions-popover')?.classList.add('hidden');
+    return;
+  }
+  if (drawer) drawer.classList.toggle('collapsed', !openDrawer);
+  if (caret) caret.textContent = openDrawer ? '▾' : '▴';
+  if (toggle) toggle.setAttribute('aria-expanded', String(openDrawer));
+}
+
+function insertIntoOpenInput(text) {
+  const inp = $('open-answer-input');
+  if (!inp) return;
+  const start = inp.selectionStart ?? inp.value.length;
+  const end   = inp.selectionEnd ?? inp.value.length;
+  inp.value = inp.value.slice(0, start) + text + inp.value.slice(end);
+  const nextPos = start + text.length;
+  inp.focus();
+  inp.setSelectionRange(nextPos, nextPos);
+  setOpenAnswer(S.test.currentIndex, inp.value);
+}
+
+function handleKeypadAction(action) {
+  const inp = $('open-answer-input');
+  if (!inp) return;
+  const start = inp.selectionStart ?? inp.value.length;
+  const end   = inp.selectionEnd ?? inp.value.length;
+  if (action === 'left') {
+    const pos = Math.max(0, start - 1);
+    inp.focus(); inp.setSelectionRange(pos, pos);
+  } else if (action === 'right') {
+    const pos = Math.min(inp.value.length, end + 1);
+    inp.focus(); inp.setSelectionRange(pos, pos);
+  } else if (action === 'backspace') {
+    if (start !== end) {
+      inp.value = inp.value.slice(0, start) + inp.value.slice(end);
+      inp.focus(); inp.setSelectionRange(start, start);
+    } else if (start > 0) {
+      inp.value = inp.value.slice(0, start - 1) + inp.value.slice(start);
+      inp.focus(); inp.setSelectionRange(start - 1, start - 1);
+    }
+    setOpenAnswer(S.test.currentIndex, inp.value);
+  } else if (action === 'enter') {
+    const totalQ = S.test.questions.length;
+    if (S.test.currentIndex < totalQ - 1) renderQuestion(S.test.currentIndex + 1);
+    else setMathKeypadVisible(true, false);
+  }
+}
+
+function initMathKeypad() {
+  const wrap = $('math-keypad-wrap');
+  if (!wrap) return;
+
+  $('math-keypad-toggle')?.addEventListener('click', () => {
+    const drawer = $('math-keypad-drawer');
+    const isCollapsed = drawer?.classList.contains('collapsed');
+    setMathKeypadVisible(true, isCollapsed);
+    if (isCollapsed) $('open-answer-input')?.focus();
+  });
+
+  $('mk-fn-toggle')?.addEventListener('click', () => {
+    $('math-functions-popover')?.classList.toggle('hidden');
+  });
+
+  $('mk-abc-btn')?.addEventListener('click', () => {
+    $('math-keypad-main')?.classList.add('hidden');
+    $('math-alpha-grid')?.classList.remove('hidden');
+    $('math-functions-popover')?.classList.add('hidden');
+  });
+
+  $('mk-123-btn')?.addEventListener('click', () => {
+    $('math-alpha-grid')?.classList.add('hidden');
+    $('math-keypad-main')?.classList.remove('hidden');
+  });
+
+  wrap.addEventListener('mousedown', e => {
+    if (e.target.closest('.mk-btn')) e.preventDefault();
+  });
+
+  wrap.addEventListener('click', e => {
+    const btn = e.target.closest('.mk-btn');
+    if (!btn) return;
+    if (btn.dataset.insert !== undefined) {
+      insertIntoOpenInput(btn.dataset.insert);
+      $('math-functions-popover')?.classList.add('hidden');
+    } else if (btn.dataset.action) {
+      handleKeypadAction(btn.dataset.action);
+    }
+  });
 }
 
 function selectAnswer(qIndex, optIndex) {
@@ -590,11 +749,18 @@ function buildDots() {
   });
 }
 
+function isQuestionAnswered(idx) {
+  const val = S.test.answers[idx];
+  const q = S.test.questions[idx];
+  if (q?.type === 'open') return typeof val === 'string' && val.trim().length > 0;
+  return val != null;
+}
+
 function updateDots(currentIndex) {
   let answered = 0;
   document.querySelectorAll('.question-step').forEach(button => {
     const i = Number(button.dataset.idx);
-    const done = S.test.answers[i] != null;
+    const done = isQuestionAnswered(i);
     if (done) answered++;
     button.classList.toggle('answered', done);
     button.classList.toggle('current', i === currentIndex);
@@ -635,8 +801,23 @@ function startTimer() {
 let draftBusy = false;
 let draftTimer;
 let savedDraft = '';
+function buildAnswersPayload() {
+  return Object.entries(S.test.answers).reduce((list, [qIdx, val]) => {
+    const idx = Number(qIdx);
+    const q = S.test.questions[idx];
+    if (!q) return list;
+    if (q.type === 'open') {
+      const text = String(val ?? '').trim();
+      if (text) list.push({ questionIndex: idx, textAnswer: text });
+    } else if (Number.isInteger(val)) {
+      list.push({ questionIndex: idx, selectedOption: val });
+    }
+    return list;
+  }, []);
+}
+
 async function saveDraft() {
-  const answers = Object.entries(S.test.answers).map(([q, selectedOption]) => ({questionIndex:Number(q), selectedOption}));
+  const answers = buildAnswersPayload();
   const serialized = JSON.stringify(answers);
   if (draftBusy || serialized === savedDraft) return;
   draftBusy = true;
@@ -659,6 +840,7 @@ function onTestKeyDown(e) {
 /* ── Cleanup ──────────────────────────────────────────────────────────────── */
 function clearTest() {
   closeImageViewer();
+  setMathKeypadVisible(false, false);
   clearInterval(S.test.timerHandle);
   clearInterval(S.test.heartbeatHandle);
   document.removeEventListener('keydown', onTestKeyDown);
@@ -666,7 +848,7 @@ function clearTest() {
 
 /* ── Submit ───────────────────────────────────────────────────────────────── */
 function trySubmitTest() {
-  const answered  = Object.keys(S.test.answers).length;
+  const answered  = buildAnswersPayload().length;
   const total     = S.test.questions.length;
   const remaining = total - answered;
 
@@ -684,10 +866,7 @@ async function submitTest(reason = 'manual') {
   S.test.submitting = true;
   clearTest();
 
-  const answers = Object.entries(S.test.answers).map(([qIdx, optIdx]) => ({
-    questionIndex: parseInt(qIdx),
-    selectedOption: optIdx,
-  }));
+  const answers = buildAnswersPayload();
 
   try {
     const data = await POST('/test/submit',
@@ -831,6 +1010,7 @@ async function boot() {
   initLogin();
   initProfile();
   initTestNav();
+  initMathKeypad();
   initImageViewer();
   initResults();
   initFinishExam();

@@ -502,9 +502,24 @@ router.get('/reports/:sessionId', authenticateAdmin, async (req, res) => {
     const detailedResults = session.detailedResults?.length ? session.detailedResults : session.answers.map(answer => {
       const question = subject?.questions[answer.questionIndex];
       if (!question) return {questionIndex: answer.questionIndex, unavailable: true};
+      if (question.type === 'open') {
+        const { gradeOpenAnswer } = require('../utils/openGrading');
+        const txt = String(answer.textAnswer ?? '').trim();
+        return {
+          questionIndex: answer.questionIndex,
+          questionType: 'open',
+          questionText: question.text,
+          selectedOption: null,
+          selectedOptionText: txt || null,
+          correctOption: null,
+          correctOptionText: question.correctAnswer || '',
+          isCorrect: gradeOpenAnswer(txt, question)
+        };
+      }
       const isCorrect = answer.selectedOption === question.correctIndex;
       return {
         questionIndex: answer.questionIndex,
+        questionType: 'mcq',
         questionText: question.text,
         selectedOption: answer.selectedOption,
         selectedOptionText: question.options[answer.selectedOption],
@@ -518,8 +533,9 @@ router.get('/reports/:sessionId', authenticateAdmin, async (req, res) => {
       session: {
         id: session._id,
         student: session.userId,
-        subject: subject?.name || 'Arxiv',
+        subject: subject?.name || session.subjectName || 'Arxiv',
         score: session.score,
+        passed: session.passed,
         totalQuestions: session.totalQuestions,
         correctAnswers: session.correctAnswers,
         wrongAnswers: session.wrongAnswers,

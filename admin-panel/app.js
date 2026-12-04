@@ -1067,25 +1067,49 @@ function closeSubjectModal() {
     document.getElementById('subjectModal').classList.add('hidden');
 }
 
-// ── Question field with image upload ────────────────────
+// ── Question field with image upload & Yopiq test toggle ─
+function toggleQuestionOpenMode(checkbox) {
+    const card = checkbox.closest('.question-card');
+    if (!card) return;
+    const isOpen = checkbox.checked;
+    const mcqWrap  = card.querySelector('.question-mcq-wrap');
+    const openWrap = card.querySelector('.question-open-wrap');
+    mcqWrap?.classList.toggle('hidden', isOpen);
+    openWrap?.classList.toggle('hidden', !isOpen);
+
+    card.querySelectorAll('.mcq-option-input').forEach(inp => {
+        inp.required = !isOpen;
+    });
+    const openInput = card.querySelector('input[name="openCorrectAnswer[]"]');
+    if (openInput) openInput.required = isOpen;
+}
+
 function addQuestionField(q = null) {
     const container = document.getElementById('questionsContainer');
     const idx       = container.children.length;
     const imgData   = q?.imageBase64 || null;
+    const isOpen    = q?.type === 'open';
 
     const div = document.createElement('div');
-    div.className = 'border border-slate-200 rounded-xl p-4 bg-slate-50 relative';
+    div.className = 'question-card border border-slate-200 rounded-xl p-4 bg-slate-50 relative';
 
     const imgPreview = imgData
         ? `<img src="${imgData}" class="mt-2 max-h-32 rounded-lg object-contain border border-slate-200">`
         : '';
 
     div.innerHTML = `
-        <button type="button" onclick="this.closest('.border').remove()"
+        <button type="button" onclick="this.closest('.question-card').remove(); updateThresholdHint();"
             class="absolute top-3 right-3 text-xs text-red-400 hover:text-red-600">
             <i class="fas fa-times"></i>
         </button>
-        <p class="text-xs font-bold text-slate-500 uppercase mb-2">Savol ${idx + 1}</p>
+        <div class="flex items-center justify-between gap-2 pr-6 mb-2.5">
+            <p class="text-xs font-bold text-slate-500 uppercase">Savol ${idx + 1}</p>
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition">
+                <input type="checkbox" class="question-open-toggle w-3.5 h-3.5 text-[#2447d6] rounded border-slate-300 focus:ring-[#2447d6]"
+                    ${isOpen ? 'checked' : ''} onchange="toggleQuestionOpenMode(this)">
+                <span class="text-xs font-semibold text-slate-700">Yopiq test</span>
+            </label>
+        </div>
         <div class="mb-3">
             <input type="text" name="questionText[]" required placeholder="Savol matni"
                 value="${escHtml(q?.text || '')}"
@@ -1106,27 +1130,46 @@ function addQuestionField(q = null) {
             <div class="question-image-preview mt-2">${imgPreview}</div>
             <input type="hidden" name="imageBase64[]" value="${imgData ? escHtml(imgData) : ''}">
         </div>
-        <div class="grid grid-cols-2 gap-2 mb-3">
-            ${['A','B','C','D'].map((letter, li) => `
-                <div>
-                    <label class="text-xs font-semibold text-slate-500 mb-0.5 block">Variant ${letter}</label>
-                    <input type="text" name="option${letter}[]" required placeholder="${letter}"
-                        value="${escHtml(q?.options?.[li] || '')}"
-                        class="w-full px-2 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-            `).join('')}
+        <div class="question-mcq-wrap ${isOpen ? 'hidden' : ''}">
+            <div class="grid grid-cols-2 gap-2 mb-3">
+                ${['A','B','C','D'].map((letter, li) => `
+                    <div>
+                        <label class="text-xs font-semibold text-slate-500 mb-0.5 block">Variant ${letter}</label>
+                        <input type="text" name="option${letter}[]" ${isOpen ? '' : 'required'} placeholder="${letter}"
+                            value="${escHtml(q?.options?.[li] || '')}"
+                            class="mcq-option-input w-full px-2 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                `).join('')}
+            </div>
+            <div>
+                <label class="text-xs font-semibold text-slate-500 mb-0.5 block">To'g'ri javob</label>
+                <select name="correctIndex[]"
+                    class="w-full px-2 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    ${['A','B','C','D'].map((l, li) =>
+                        `<option value="${li}" ${q?.correctIndex === li ? 'selected' : ''}>${l}</option>`
+                    ).join('')}
+                </select>
+            </div>
         </div>
-        <div>
-            <label class="text-xs font-semibold text-slate-500 mb-0.5 block">To'g'ri javob</label>
-            <select name="correctIndex[]"
-                class="w-full px-2 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-                ${['A','B','C','D'].map((l, li) =>
-                    `<option value="${li}" ${q?.correctIndex === li ? 'selected' : ''}>${l}</option>`
-                ).join('')}
-            </select>
+        <div class="question-open-wrap ${isOpen ? '' : 'hidden'} space-y-2.5 bg-white border border-blue-100 rounded-xl p-3">
+            <div>
+                <label class="text-xs font-semibold text-slate-700 mb-1 block">To'g'ri javob *</label>
+                <input type="text" name="openCorrectAnswer[]" ${isOpen ? 'required' : ''}
+                    placeholder="Masalan: 42  yoki  1/2; 0.5  yoki  2x+4"
+                    value="${escHtml(q?.correctAnswer || '')}"
+                    class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <p class="text-[11px] text-slate-500 mt-1">Son, kasr (1/2), ildiz (sqrt(2)), pi va algebraik ifodalar avtomatik ekvivalent tekshiriladi. Bir nechta javob bo'lsa <code>;</code> bilan ajrating.</p>
+            </div>
+            <div>
+                <label class="text-xs font-semibold text-slate-600 mb-1 block">Xatolik chegarasi (±, ixtiyoriy)</label>
+                <input type="number" name="openTolerance[]" step="any" min="0" placeholder="0"
+                    value="${q?.answerTolerance ? escHtml(String(q.answerTolerance)) : ''}"
+                    class="w-full px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
         </div>
     `;
     container.appendChild(div);
+    updateThresholdHint();
 
     // Show clear button if image exists
     if (imgData) {
@@ -1276,8 +1319,12 @@ function parseDocxQuestions(text) {
     let noMarkCount = 0;
 
     const pushCurrent = () => {
-        if (current && current.text && current.options.filter(Boolean).length === 4)
+        if (!current || !current.text) { current = null; return; }
+        if (current.type === 'open' && current.correctAnswer) {
             questions.push(current);
+        } else if (current.options.filter(Boolean).length === 4) {
+            questions.push(current);
+        }
         current = null;
     };
 
@@ -1294,8 +1341,14 @@ function parseDocxQuestions(text) {
                 continue;
             }
 
-            // Ko'p qatorli format: variant qatori
+            // Ko'p qatorli format: variant qatori yoki yopiq test javob qatori
             if (current) {
+                const ansMatch = line.match(/^(?:Javob|Answer|To['‘’`]?g['‘’`]?ri javob)\s*:\s*(.+)/i);
+                if (ansMatch) {
+                    current.type = 'open';
+                    current.correctAnswer = ansMatch[1].trim();
+                    continue;
+                }
                 // *A) yoki A) yoki A. (yulduzcha oldin ham bo'lishi mumkin)
                 const m = line.match(/^(\*?)([A-Da-d])[).]\s*(.*)/);
                 if (m) {
@@ -1327,12 +1380,14 @@ function parseDocxQuestions(text) {
         }
 
         // Ko'p qatorli format
-        current = { text: content, options: ['', '', '', ''], correctIndex: 0, imageBase64: null };
+        current = { type: 'mcq', text: content, options: ['', '', '', ''], correctIndex: 0, imageBase64: null };
     }
 
     pushCurrent();
 
-    const valid = questions.filter(q => q.text && q.options.filter(Boolean).length === 4);
+    const valid = questions.filter(q =>
+        q.text && (q.type === 'open' ? Boolean(q.correctAnswer) : q.options.filter(Boolean).length === 4)
+    );
     return { questions: valid, noMarkCount };
 }
 
@@ -1346,21 +1401,49 @@ document.getElementById('subjectForm')?.addEventListener('submit', async (e) => 
     const thresholdType  = document.getElementById('subjectThresholdType')?.value  || 'percent';
     const thresholdValue = parseInt(document.getElementById('subjectThresholdValue')?.value) || 60;
 
-    const questionTexts = document.getElementsByName('questionText[]');
+    const cards = document.querySelectorAll('#questionsContainer .question-card');
     const questions = [];
-    for (let i = 0; i < questionTexts.length; i++) {
-        questions.push({
-            text: questionTexts[i].value,
-            options: [
-                document.getElementsByName('optionA[]')[i].value,
-                document.getElementsByName('optionB[]')[i].value,
-                document.getElementsByName('optionC[]')[i].value,
-                document.getElementsByName('optionD[]')[i].value
-            ],
-            correctIndex: parseInt(document.getElementsByName('correctIndex[]')[i].value),
-            timeLimit: 60,
-            imageBase64: document.getElementsByName('imageBase64[]')[i]?.value || null
-        });
+    for (const card of cards) {
+        const text = card.querySelector('input[name="questionText[]"]')?.value || '';
+        const imageBase64 = card.querySelector('input[name="imageBase64[]"]')?.value || null;
+        const isOpen = card.querySelector('.question-open-toggle')?.checked === true;
+        if (isOpen) {
+            const correctAnswer = (card.querySelector('input[name="openCorrectAnswer[]"]')?.value || '').trim();
+            const tol = parseFloat(card.querySelector('input[name="openTolerance[]"]')?.value || '0') || 0;
+            if (!text.trim() || !correctAnswer) {
+                showToast('Yopiq test savol matni va to\'g\'ri javobini kiriting', 'warning');
+                return;
+            }
+            questions.push({
+                type: 'open',
+                text,
+                options: [],
+                correctIndex: 0,
+                correctAnswer,
+                answerTolerance: Math.max(0, tol),
+                timeLimit: 60,
+                imageBase64
+            });
+        } else {
+            const options = [
+                card.querySelector('input[name="optionA[]"]')?.value || '',
+                card.querySelector('input[name="optionB[]"]')?.value || '',
+                card.querySelector('input[name="optionC[]"]')?.value || '',
+                card.querySelector('input[name="optionD[]"]')?.value || ''
+            ];
+            if (!text.trim() || options.some(o => !o.trim())) {
+                showToast('Barcha savol va variantlarni to\'ldiring', 'warning');
+                return;
+            }
+            questions.push({
+                type: 'mcq',
+                text,
+                options,
+                correctIndex: parseInt(card.querySelector('select[name="correctIndex[]"]')?.value || '0'),
+                timeLimit: 60,
+                imageBase64
+            });
+        }
     }
 
     try {

@@ -204,6 +204,122 @@
     </div>
   </div>
 
+  <!-- Desmos-style mathematical keypad (only shown for Yopiq test) -->
+  <div class="math-keypad-wrap hidden" id="math-keypad-wrap">
+    <button type="button" class="math-keypad-toggle" id="math-keypad-toggle" aria-expanded="true" title="Matematik klaviaturani ochish/yopish">
+      <span class="mk-kb-icon" aria-hidden="true">⌨</span>
+      <span class="mk-caret" id="math-keypad-caret">▾</span>
+    </button>
+    <div class="math-keypad-drawer" id="math-keypad-drawer">
+      <div class="math-functions-popover hidden" id="math-functions-popover">
+        <button type="button" class="mk-btn mk-fn" data-insert="sin(">sin</button>
+        <button type="button" class="mk-btn mk-fn" data-insert="cos(">cos</button>
+        <button type="button" class="mk-btn mk-fn" data-insert="tan(">tan</button>
+        <button type="button" class="mk-btn mk-fn" data-insert="cot(">cot</button>
+        <button type="button" class="mk-btn mk-fn" data-insert="log(">log</button>
+        <button type="button" class="mk-btn mk-fn" data-insert="ln(">ln</button>
+        <button type="button" class="mk-btn mk-fn" data-insert="√(">√(x)</button>
+        <button type="button" class="mk-btn mk-fn" data-insert="abs(">|x|</button>
+      </div>
+      <div class="math-keypad-grid" id="math-keypad-main">
+        <!-- Left block: variables, powers, relations -->
+        <div class="mk-group mk-group-vars">
+          <button type="button" class="mk-btn mk-light" data-insert="x">x</button>
+          <button type="button" class="mk-btn mk-light" data-insert="y">y</button>
+          <button type="button" class="mk-btn mk-light" data-insert="^2">a²</button>
+          <button type="button" class="mk-btn mk-light" data-insert="^">aᵇ</button>
+
+          <button type="button" class="mk-btn mk-light" data-insert="(">(</button>
+          <button type="button" class="mk-btn mk-light" data-insert=")">)</button>
+          <button type="button" class="mk-btn mk-light" data-insert="<">&lt;</button>
+          <button type="button" class="mk-btn mk-light" data-insert=">">&gt;</button>
+
+          <button type="button" class="mk-btn mk-light" data-insert="|">|a|</button>
+          <button type="button" class="mk-btn mk-light" data-insert=",">,</button>
+          <button type="button" class="mk-btn mk-light" data-insert="≤">≤</button>
+          <button type="button" class="mk-btn mk-light" data-insert="≥">≥</button>
+
+          <button type="button" class="mk-btn mk-gray" id="mk-abc-btn">A B C</button>
+          <button type="button" class="mk-btn mk-light" data-insert="/">a/b</button>
+          <button type="button" class="mk-btn mk-light" data-insert="√(">√</button>
+          <button type="button" class="mk-btn mk-light" data-insert="π">π</button>
+        </div>
+
+        <!-- Center block: digits & arithmetic -->
+        <div class="mk-group mk-group-num">
+          <button type="button" class="mk-btn mk-gray" data-insert="7">7</button>
+          <button type="button" class="mk-btn mk-gray" data-insert="8">8</button>
+          <button type="button" class="mk-btn mk-gray" data-insert="9">9</button>
+          <button type="button" class="mk-btn mk-light" data-insert="/">÷</button>
+
+          <button type="button" class="mk-btn mk-gray" data-insert="4">4</button>
+          <button type="button" class="mk-btn mk-gray" data-insert="5">5</button>
+          <button type="button" class="mk-btn mk-gray" data-insert="6">6</button>
+          <button type="button" class="mk-btn mk-light" data-insert="*">×</button>
+
+          <button type="button" class="mk-btn mk-gray" data-insert="1">1</button>
+          <button type="button" class="mk-btn mk-gray" data-insert="2">2</button>
+          <button type="button" class="mk-btn mk-gray" data-insert="3">3</button>
+          <button type="button" class="mk-btn mk-light" data-insert="-">−</button>
+
+          <button type="button" class="mk-btn mk-gray" data-insert="0">0</button>
+          <button type="button" class="mk-btn mk-gray" data-insert=".">.</button>
+          <button type="button" class="mk-btn mk-light" data-insert="=">=</button>
+          <button type="button" class="mk-btn mk-light" data-insert="+">+</button>
+        </div>
+
+        <!-- Right block: functions, cursor, backspace, enter -->
+        <div class="mk-group mk-group-actions">
+          <button type="button" class="mk-btn mk-gray mk-span-2" id="mk-fn-toggle">functions</button>
+          <button type="button" class="mk-btn mk-gray" data-action="left" aria-label="Chapga">←</button>
+          <button type="button" class="mk-btn mk-gray" data-action="right" aria-label="O'ngga">→</button>
+          <button type="button" class="mk-btn mk-gray mk-span-2" data-action="backspace" aria-label="O'chirish">⌫</button>
+          <button type="button" class="mk-btn mk-enter mk-span-2" data-action="enter" aria-label="Tasdiqlash">↵</button>
+        </div>
+      </div>
+
+      <!-- ABC letters pad (toggled by A B C button) -->
+      <div class="math-alpha-grid hidden" id="math-alpha-grid">
+        <div class="mk-alpha-row">
+          <button type="button" class="mk-btn mk-light" data-insert="q">q</button>
+          <button type="button" class="mk-btn mk-light" data-insert="w">w</button>
+          <button type="button" class="mk-btn mk-light" data-insert="e">e</button>
+          <button type="button" class="mk-btn mk-light" data-insert="r">r</button>
+          <button type="button" class="mk-btn mk-light" data-insert="t">t</button>
+          <button type="button" class="mk-btn mk-light" data-insert="y">y</button>
+          <button type="button" class="mk-btn mk-light" data-insert="u">u</button>
+          <button type="button" class="mk-btn mk-light" data-insert="i">i</button>
+          <button type="button" class="mk-btn mk-light" data-insert="o">o</button>
+          <button type="button" class="mk-btn mk-light" data-insert="p">p</button>
+        </div>
+        <div class="mk-alpha-row">
+          <button type="button" class="mk-btn mk-light" data-insert="a">a</button>
+          <button type="button" class="mk-btn mk-light" data-insert="s">s</button>
+          <button type="button" class="mk-btn mk-light" data-insert="d">d</button>
+          <button type="button" class="mk-btn mk-light" data-insert="f">f</button>
+          <button type="button" class="mk-btn mk-light" data-insert="g">g</button>
+          <button type="button" class="mk-btn mk-light" data-insert="h">h</button>
+          <button type="button" class="mk-btn mk-light" data-insert="j">j</button>
+          <button type="button" class="mk-btn mk-light" data-insert="k">k</button>
+          <button type="button" class="mk-btn mk-light" data-insert="l">l</button>
+        </div>
+        <div class="mk-alpha-row">
+          <button type="button" class="mk-btn mk-gray" id="mk-123-btn">1 2 3</button>
+          <button type="button" class="mk-btn mk-light" data-insert="z">z</button>
+          <button type="button" class="mk-btn mk-light" data-insert="x">x</button>
+          <button type="button" class="mk-btn mk-light" data-insert="c">c</button>
+          <button type="button" class="mk-btn mk-light" data-insert="v">v</button>
+          <button type="button" class="mk-btn mk-light" data-insert="b">b</button>
+          <button type="button" class="mk-btn mk-light" data-insert="n">n</button>
+          <button type="button" class="mk-btn mk-light" data-insert="m">m</button>
+          <button type="button" class="mk-btn mk-gray" data-insert=" ">bo'sh joy</button>
+          <button type="button" class="mk-btn mk-gray" data-action="backspace">⌫</button>
+          <button type="button" class="mk-btn mk-enter" data-action="enter">↵</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Bottom nav -->
   <div class="test-bottombar">
     <button class="btn btn-ghost" id="btn-prev">

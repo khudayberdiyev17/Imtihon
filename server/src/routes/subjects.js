@@ -6,6 +6,7 @@ const TestSession = require('../models/TestSession');
 const { authenticateStudent, authenticateAdmin } = require('../middleware/auth');
 const { subjectFetchLimiter } = require('../middleware/rateLimiter');
 const { getStackStatus } = require('../utils/examCycle');
+const { validateAndNormalizeQuestions } = require('../utils/openGrading');
 
 // Get all available subjects (for students) — governed by MonthlyStack if stacks exist
 router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
@@ -165,12 +166,9 @@ router.post('/', authenticateAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Name and totalTimeLimit are required' });
     }
 
-    if (questions && questions.length > 0) {
-      for (const q of questions) {
-        if (!q.text || !q.options || q.options.length !== 4 || q.correctIndex === undefined) {
-          return res.status(400).json({ error: 'Invalid question format' });
-        }
-      }
+    const parsed = validateAndNormalizeQuestions(questions || []);
+    if (!parsed.valid) {
+      return res.status(400).json({ error: parsed.error || 'Invalid question format' });
     }
 
     const subject = new Subject({
@@ -181,7 +179,7 @@ router.post('/', authenticateAdmin, async (req, res) => {
         thresholdType:  passingThreshold?.thresholdType  || 'percent',
         thresholdValue: passingThreshold?.thresholdValue != null ? passingThreshold.thresholdValue : 60
       },
-      questions: questions || []
+      questions: parsed.questions
     });
 
     await subject.save();
@@ -218,7 +216,13 @@ router.put('/:id', authenticateAdmin, async (req, res) => {
     if (description !== undefined) subject.description = description;
     if (totalTimeLimit) subject.totalTimeLimit = totalTimeLimit;
     if (passingThreshold) subject.passingThreshold = passingThreshold;
-    if (questions) subject.questions = questions;
+    if (questions) {
+      const parsed = validateAndNormalizeQuestions(questions);
+      if (!parsed.valid) {
+        return res.status(400).json({ error: parsed.error || 'Invalid question format' });
+      }
+      subject.questions = parsed.questions;
+    }
     if (isActive !== undefined) subject.isActive = isActive;
 
     await subject.save();

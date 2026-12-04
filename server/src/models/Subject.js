@@ -1,9 +1,13 @@
 const mongoose = require('mongoose');
 
 const questionSchema = new mongoose.Schema({
+  type: { type: String, enum: ['mcq', 'open'], default: 'mcq' },
   text: { type: String, required: true },
-  options: [{ type: String, required: true }],
-  correctIndex: { type: Number, required: true, min: 0, max: 3 },
+  options: [{ type: String }],
+  correctIndex: { type: Number, min: 0, max: 3, default: 0 },
+  correctAnswer: { type: String, default: '' },
+  acceptedAnswers: { type: [String], default: [] },
+  answerTolerance: { type: Number, default: 0 },
   timeLimit: { type: Number, required: true, default: 60 },
   imageBase64: { type: String, default: null }
 });

@@ -22,7 +22,8 @@ const testSessionSchema = new mongoose.Schema({
   },
   answers: [{
     questionIndex: { type: Number, required: true },
-    selectedOption: { type: Number, required: true } // Index of selected option (0-3)
+    selectedOption: { type: Number, default: null }, // Index of selected option (0-3) for mcq
+    textAnswer: { type: String, default: null }      // Student-produced answer for open questions
   }],
   score: { type: Number, default: 0 },
   totalQuestions: { type: Number, required: true },

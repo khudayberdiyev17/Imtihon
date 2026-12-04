@@ -8,6 +8,7 @@ const User = require('../models/User');
 const BlockLog = require('../models/BlockLog');
 const { authenticateStudent } = require('../middleware/auth');
 const examCycleUtil = require('../utils/examCycle');
+const openGradingUtil = require('../utils/openGrading');
 
 // Global map to track active test sessions (in-memory for real-time tracking)
 // Key: userId, Value: { subjectId, startTime, lastHeartbeat, timeoutHandle, ... }
@@ -96,8 +97,21 @@ function shuffleQuestionsAndOptions(questions) {
   indices.forEach((originalIndex) => {
     const q = questions[originalIndex];
 
+    if (q.type === 'open') {
+      optionMappings.push([]);
+      shuffledQuestions.push({
+        type: 'open',
+        text: q.text,
+        options: [],
+        timeLimit: q.timeLimit,
+        imageBase64: q.imageBase64
+      });
+      return;
+    }
+
     // 2) Variantlarni ham aralashtirish, correctIndex ni kuzatamiz
-    const optionIndices = q.options.map((_, i) => i);
+    const opts = q.options || [];
+    const optionIndices = opts.map((_, i) => i);
     for (let i = optionIndices.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [optionIndices[i], optionIndices[j]] = [optionIndices[j], optionIndices[i]];
@@ -111,8 +125,9 @@ function shuffleQuestionsAndOptions(questions) {
     optionMappings.push(mapping);
 
     shuffledQuestions.push({
+      type:      'mcq',
       text:      q.text,
-      options:   optionIndices.map(i => q.options[i]),   // clientga ko'rsatiladigan variantlar
+      options:   optionIndices.map(i => opts[i]),   // clientga ko'rsatiladigan variantlar
       timeLimit: q.timeLimit,
       imageBase64: q.imageBase64
     });
@@ -383,6 +398,7 @@ async function submitTest(userId, reason, answers = []) {
   let wrongAnswers   = 0;
   const detailedResults = [];
 
+  const answeredIndices = new Set();
   for (const answer of answers) {
     // ⚠️  MUHIM: answer.questionIndex — bu CLIENTga ko'rsatilgan indeks
     // (randomlashtirilgan). Haqiqiy DB indeksni olish uchun questionOrder orqali mapping qilamiz.
@@ -392,6 +408,31 @@ async function submitTest(userId, reason, answers = []) {
     const question = subject.questions[originalQuestionIndex];
     if (!question) continue;
 
+    if (question.type === 'open') {
+      const rawText = String(answer.textAnswer ?? '').trim();
+      if (!rawText) continue; // Bo'sh qoldirilgan bo'lsa javob berilmagan sifatida hisoblanadi
+      answeredIndices.add(clientQuestionIndex);
+      const isCorrect = openGradingUtil.gradeOpenAnswer
+        ? openGradingUtil.gradeOpenAnswer(rawText, question)
+        : rawText.toLowerCase() === String(question.correctAnswer || '').trim().toLowerCase();
+      if (isCorrect) correctAnswers++;
+      else wrongAnswers++;
+
+      detailedResults.push({
+        questionIndex:      clientQuestionIndex,
+        questionType:       'open',
+        questionText:       question.text,
+        selectedOption:     null,
+        selectedOptionText: rawText,
+        textAnswer:         rawText,
+        correctOption:      null,
+        correctOptionText:  question.correctAnswer || '',
+        isCorrect
+      });
+      continue;
+    }
+
+    answeredIndices.add(clientQuestionIndex);
     // Xuddi shunday, client tanlagan variant indeksi ham client ko'rinishidagi indeks.
     // Aslida qaysi variant to'g'ri ekanini tekshirish uchun original indeksga o'tkazamiz.
     const clientSelectedOption  = answer.selectedOption;
@@ -409,6 +450,7 @@ async function submitTest(userId, reason, answers = []) {
     detailedResults.push({
       // Natijalarda client indeksini saqlaymiz (admin hisobotda shunday ko'rinadi)
       questionIndex:        clientQuestionIndex,
+      questionType:         'mcq',
       questionText:         question.text,
       selectedOption:       clientSelectedOption,
       selectedOptionText:   question.options[originalSelectedOption],
@@ -419,22 +461,22 @@ async function submitTest(userId, reason, answers = []) {
   }
 
   // Handle unanswered questions as wrong
-  const answeredIndices = answers.map(a => a.questionIndex);
   for (let i = 0; i < subject.questions.length; i++) {
     // i — original indeks. Client bu savolni ko'rganmi?
     const clientIdx = questionOrder.indexOf(i);
     if (clientIdx === -1) continue; // bu savol umuman clientga ko'rsatilmagan (subset bo'lsa)
-    if (answeredIndices.includes(clientIdx)) continue;
+    if (answeredIndices.has(clientIdx)) continue;
 
     wrongAnswers++;
     const question = subject.questions[i];
     detailedResults.push({
       questionIndex:        clientIdx,
+      questionType:         question.type || 'mcq',
       questionText:         question.text,
       selectedOption:       null,
       selectedOptionText:   null,
-      correctOption:        question.correctIndex,
-      correctOptionText:    question.options[question.correctIndex],
+      correctOption:        question.type === 'open' ? null : question.correctIndex,
+      correctOptionText:    question.type === 'open' ? (question.correctAnswer || '') : question.options[question.correctIndex],
       isCorrect:            false,
       reason:               'unanswered'
     });
@@ -460,6 +502,14 @@ async function submitTest(userId, reason, answers = []) {
     const normalizedAnswers = answers.map(a => {
       const clientQIdx  = a.questionIndex;
       const origQIdx    = questionOrder[clientQIdx];
+      const origQ       = subject.questions[origQIdx];
+      if (origQ?.type === 'open') {
+        return {
+          questionIndex: origQIdx,
+          selectedOption: null,
+          textAnswer: String(a.textAnswer ?? '').trim()
+        };
+      }
       const optMap      = optionMappings[clientQIdx];
       const origSelOpt  = optMap ? optMap[a.selectedOption] : a.selectedOption;
       return {
@@ -557,7 +607,17 @@ function validateAnswers(answers, questions) {
   const seen = new Set();
   if (!Array.isArray(answers) || answers.length > questions.length) throw Object.assign(new Error('Invalid answers'), {status: 400});
   for (const a of answers) {
-    if (!a || !Number.isInteger(a.questionIndex) || !Number.isInteger(a.selectedOption) || !questions[a.questionIndex] || a.selectedOption < 0 || a.selectedOption >= questions[a.questionIndex].options.length || seen.has(a.questionIndex)) throw Object.assign(new Error('Invalid or duplicate answer'), {status: 400});
+    const q = a && Number.isInteger(a.questionIndex) ? questions[a.questionIndex] : null;
+    if (!q || seen.has(a.questionIndex)) throw Object.assign(new Error('Invalid or duplicate answer'), {status: 400});
+    if (q.type === 'open') {
+      if (typeof a.textAnswer !== 'string' || a.textAnswer.length > 300) {
+        throw Object.assign(new Error('Invalid open answer'), {status: 400});
+      }
+    } else {
+      if (!Number.isInteger(a.selectedOption) || a.selectedOption < 0 || a.selectedOption >= q.options.length) {
+        throw Object.assign(new Error('Invalid or duplicate answer'), {status: 400});
+      }
+    }
     seen.add(a.questionIndex);
   }
 }
@@ -580,7 +640,10 @@ router.restoreSessions = async () => {
     }
     const questions = doc.questionOrder.map((original, i) => {
       const q = doc.snapshot.questions[original];
-      return {text:q.text, options:doc.optionMappings[i].map(j=>q.options[j]), imageBase64:q.imageBase64, timeLimit:q.timeLimit};
+      if (q.type === 'open') {
+        return {type:'open', text:q.text, options:[], imageBase64:q.imageBase64, timeLimit:q.timeLimit};
+      }
+      return {type:'mcq', text:q.text, options:doc.optionMappings[i].map(j=>q.options[j]), imageBase64:q.imageBase64, timeLimit:q.timeLimit};
     });
     const data = {testSessionId:String(doc._id), subjectId:String(doc.subjectId), subjectName:doc.subjectName || doc.snapshot?.name, examMonth:doc.examMonth, examCycle:doc.examCycle, snapshot:doc.snapshot, questionOrder:doc.questionOrder, optionMappings:doc.optionMappings, questions, answers:doc.draftAnswers || [], startTime:+doc.startTime, totalTimeLimit:+doc.deadline - +doc.startTime, lastHeartbeat:Date.now()};
     activeSessions.set(String(doc.userId), data);

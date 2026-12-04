@@ -1120,6 +1120,211 @@ body.light-mode .results-card {
   background: rgba(255,255,255,0.92);
   border-color: rgba(37,99,235,0.12);
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   OPEN QUESTION INPUT & DESMOS-STYLE MATHEMATICAL KEYPAD
+   ══════════════════════════════════════════════════════════════════════════ */
+.open-answer-card {
+  background: var(--glass);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.open-answer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.open-answer-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+.open-answer-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(37,99,235,0.14);
+  color: #60a5fa;
+  border: 1px solid rgba(37,99,235,0.3);
+}
+.open-answer-input {
+  width: 100%;
+  padding: 14px 16px;
+  font-size: 20px;
+  font-weight: 600;
+  font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace;
+  color: var(--text-1);
+  background: rgba(255,255,255,0.06);
+  border: 2px solid var(--border-h);
+  border-radius: 10px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.open-answer-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37,99,235,0.2);
+}
+.open-answer-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-3);
+  min-height: 24px;
+}
+.open-answer-preview strong {
+  color: var(--text-1);
+  font-size: 15px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.math-keypad-wrap {
+  position: relative;
+  background: #f2f3f5;
+  border-top: 1px solid #d4d4d8;
+  flex-shrink: 0;
+  z-index: 20;
+}
+.math-keypad-toggle {
+  position: absolute;
+  top: -32px;
+  left: 16px;
+  height: 32px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f2f3f5;
+  color: #2b2d33;
+  border: 1px solid #d4d4d8;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 -2px 6px rgba(0,0,0,0.08);
+}
+.math-keypad-toggle:hover { background: #e7e7ea; }
+.math-keypad-drawer {
+  position: relative;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 10px 14px;
+}
+.math-keypad-drawer.collapsed { display: none; }
+.math-keypad-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1.05fr 0.72fr;
+  gap: 16px;
+  align-items: stretch;
+}
+.mk-group {
+  display: grid;
+  gap: 5px;
+}
+.mk-group-vars,
+.mk-group-num {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.mk-group-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mk-span-2 { grid-column: span 2; }
+.mk-btn {
+  height: 36px;
+  border-radius: 5px;
+  border: 1px solid #d4d4d8;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  color: #1e293b;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  transition: background 0.1s, transform 0.06s;
+}
+.mk-btn:active { transform: translateY(1px); }
+.mk-light { background: #ffffff; }
+.mk-light:hover { background: #f8fafc; }
+.mk-gray { background: #d6d8dc; border-color: #c4c7ce; }
+.mk-gray:hover { background: #c8cbd1; }
+.mk-enter {
+  background: #2447d6;
+  border-color: #1f3cb6;
+  color: #ffffff;
+  font-size: 16px;
+}
+.mk-enter:hover { background: #1f3cb6; }
+
+.math-functions-popover {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  right: 14px;
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  border-radius: 10px;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(4, 62px);
+  gap: 6px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  z-index: 30;
+}
+.math-functions-popover.hidden { display: none; }
+.mk-fn { background: #f4f4f5; height: 34px; font-size: 13px; }
+.mk-fn:hover { background: #e8edfd; color: #2447d6; }
+
+.math-alpha-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.math-alpha-grid.hidden { display: none; }
+.mk-alpha-row {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+}
+.mk-alpha-row .mk-btn {
+  flex: 1;
+  max-width: 68px;
+}
+
+body.light-mode .open-answer-card {
+  background: #ffffff;
+  border-color: #e7e7ea;
+}
+body.light-mode .open-answer-badge {
+  background: #e8edfd;
+  color: #2447d6;
+  border-color: #c7d2fe;
+}
+body.light-mode .open-answer-input {
+  background: #ffffff;
+  color: #2b2d33;
+  border-color: #d4d4d8;
+}
+body.light-mode .open-answer-input:focus {
+  border-color: #2447d6;
+  box-shadow: 0 0 0 3px #e8edfd;
+}
+
+@media (max-width: 780px) {
+  .math-keypad-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .mk-btn { height: 32px; font-size: 13px; }
+}
 body.light-mode .results-title { color: #1e293b; }
 body.light-mode .results-sub   { color: #64748b; }
 body.light-mode .results-stats { border-top-color: rgba(37,99,235,0.10); }
