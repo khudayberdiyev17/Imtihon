@@ -298,6 +298,40 @@ html, body {
 .modal-actions {
   display: flex; gap: 12px; justify-content: flex-end;
 }
+.cheating-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  font-size: 12px; font-weight: 700;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  white-space: nowrap;
+}
+.cheating-modal-box {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.cheating-pill {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.40);
+  margin-bottom: 12px;
+}
+body.light-mode .cheating-modal-box {
+  background: #ffffff;
+  border-color: rgba(217, 119, 6, 0.35);
+}
+body.light-mode .cheating-pill,
+body.light-mode .cheating-badge {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.35);
+}
 
 
 /* ══════════════════════════════════════════════════════════════════════════ */

@@ -181,6 +181,7 @@
       </div>
     </div>
 
+    <span class="cheating-badge hidden" id="cheating-badge" title="Klaviatura cheating ogohlantirishlari">⚠️ 0/3</span>
     <button class="btn btn-primary" id="btn-submit-test">Tugatish</button>
     <div class="test-timer" id="test-timer">
       <span class="timer-icon">⏱</span>
@@ -304,6 +305,19 @@
   </div>
 </div>
 
+
+<div class="modal-overlay hidden" id="cheating-modal" role="alertdialog" aria-modal="true" aria-labelledby="cheating-modal-title">
+  <div class="modal-box cheating-modal-box">
+    <div class="cheating-pill" id="cheating-modal-pill">Cheating 1/3</div>
+    <h3 class="modal-title" id="cheating-modal-title">Klaviatura cheating aniqlandi!</h3>
+    <p class="modal-body" id="cheating-modal-body">
+      Siz 1-chi klaviatura cheating oldingiz. 3 marta takrorlansa imtihondan bloklanasiz!
+    </p>
+    <div class="modal-actions">
+      <button class="btn btn-primary" id="btn-cheating-ok">Tushundim, davom etish</button>
+    </div>
+  </div>
+</div>
 
 <!-- ═══════════════════════════════════════════════════════════════════════
      OVERLAY: Bloklangan (cheating / admin block)

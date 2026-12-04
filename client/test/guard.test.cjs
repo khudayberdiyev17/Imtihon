@@ -17,7 +17,7 @@ async function setup() {
   const app = new EventEmitter();app.whenReady=()=>Promise.resolve();app.quit=()=>{};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../main.js'),'utf8'), {
     require(name) {if(name==='electron') return {app,BrowserWindow:Window,ipcMain:ipc,globalShortcut:{register:()=>true,unregisterAll(){}}};return require(name);},
-    __dirname:path.join(__dirname,'..'),process,console,setTimeout:()=>0,clearTimeout
+    __dirname:path.join(__dirname,'..'),process,console,setTimeout:()=>0,clearTimeout,Date
   });
   await Promise.resolve();
   return {window,messages,arm:active=>ipc.emit('test-active',{sender:window.webContents},active),ipc};
@@ -40,4 +40,17 @@ test('forbidden shortcuts report before Chromium suppresses them; normal typing 
 });
 test('foreign IPC sender cannot arm or disarm exam guard',async()=>{
   const s=await setup();s.ipc.emit('test-active',{sender:{}},true);s.window.emit('blur');assert.equal(s.messages.length,0);
+});
+test('repeated Alt+Tab outside cooldown reports 3 separate cheating attempts',async()=>{
+  const realNow=Date.now;let now=10000;Date.now=()=>now;
+  try{
+    const s=await setup();s.arm(true);
+    for(let k=0;k<3;k++){
+      s.window.webContents.emit('before-input-event',{preventDefault(){}},{type:'keyDown',key:'Tab',alt:true});
+      s.window.emit('blur'); // simultaneous focus_lost within cooldown must not double-count
+      now+=1500;
+    }
+    assert.equal(s.messages.length,3);
+    assert.deepEqual(s.messages.map(m=>m[1]),['forbidden_shortcut','forbidden_shortcut','forbidden_shortcut']);
+  } finally { Date.now=realNow; }
 });

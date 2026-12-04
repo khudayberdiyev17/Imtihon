@@ -479,6 +479,8 @@ async function startTest(subjectId, subjectName, timeLimitMin, stackId = null) {
     S.test.remainSeconds    = Math.max(0, Math.floor((data.remainingTime ?? (data.totalTimeLimit * 60000 - (Date.now()-data.startTime))) / 1000));
     S.test.deadline = Date.now() + S.test.remainSeconds * 1000;
     S.test.passingThreshold = data.passingThreshold || { thresholdType: 'percent', thresholdValue: 60 };
+    S.test.cheatingCount    = data.keyboardAttemptCount || 0;
+    updateCheatingBadge(S.test.cheatingCount);
 
     if (!S.test.questions.length) {
       toast('Bu fanda savollar topilmadi.', 'error');
@@ -718,6 +720,10 @@ function initTestNav() {
     $('confirm-modal').classList.add('hidden');
     submitTest('manual');
   });
+
+  // Cheating warning modal
+  $('btn-cheating-ok')?.addEventListener('click', () =>
+    $('cheating-modal')?.classList.add('hidden'));
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -869,24 +875,67 @@ function initImageViewer() {
 }
 
 
-// Freeze locally immediately; HTTP retries do not depend on a live WebSocket.
+function genViolationEventId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+  });
+}
+
+function updateCheatingBadge(count) {
+  const badge = $('cheating-badge');
+  if (!badge) return;
+  if (count > 0) {
+    badge.textContent = `⚠️ Cheating ${count}/3`;
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+}
+
+function showCheatingWarningModal(count) {
+  updateCheatingBadge(count);
+  const modal = $('cheating-modal');
+  const pill  = $('cheating-modal-pill');
+  const title = $('cheating-modal-title');
+  const body  = $('cheating-modal-body');
+  if (pill)  pill.textContent  = `Cheating ${count}/3`;
+  if (title) title.textContent = `Cheating ${count}/3 — Ogohlantirish!`;
+  if (body) {
+    body.textContent = count === 1
+      ? 'Siz 1-chi klaviatura cheating oldingiz. 3 marta takrorlansa imtihondan bloklanasiz!'
+      : `Siz ${count}-chi klaviatura cheating oldingiz. Yana 1 marta takrorlansa imtihondan bloklanasiz!`;
+  }
+  if (modal) modal.classList.remove('hidden');
+}
+
+// Report violation to server; warn 1/3 and 2/3 via pop-up, block on 3/3 (or fatal guard_stopped).
 window.electronAPI?.onViolation(async reason => {
   if (S.violationPending || S.blocked || !S.test.sessionId || !S.token) return;
   S.violationPending = true;
-  clearTest();
-  $('blocked-title').textContent = 'Imtihon to‘xtatildi';
-  $('blocked-msg').textContent = 'Imtihon oynasidan chiqish yoki taqiqlangan tugma aniqlandi. Adminga murojaat qiling.';
-  $('blocked-countdown').textContent = '—';
-  $('blocked-overlay').classList.remove('hidden');
-  const token = S.token, sessionId = S.test.sessionId;
-  while (S.violationPending && S.token === token) {
-    try {
-      await POST('/test/violation', {sessionId, reason}, token);
-      S.violationPending = false;
-      handleBlocked('excessive_keys', 'Imtihon qoidasi buzilgani uchun bloklandingiz. Adminga murojaat qiling.');
-    } catch (error) {
-      if (error.blocked) {S.violationPending = false;break;}
-      await new Promise(resolve => setTimeout(resolve, 3000));
+  const token = S.token, sessionId = S.test.sessionId, eventId = genViolationEventId();
+  try {
+    const res = await POST('/test/violation', {sessionId, reason, eventId}, token);
+    if (S.token !== token) return;
+    if (res && res.blocked === false && (res.count || 0) < 3) {
+      S.test.cheatingCount = res.count;
+      showCheatingWarningModal(res.count);
+      return;
     }
+    $('cheating-modal')?.classList.add('hidden');
+    handleBlocked('excessive_keys', '3 marta klaviatura cheating qilganingiz uchun bloklandingiz. Adminga murojaat qiling.');
+  } catch (error) {
+    if (error.blocked) return;
+    if (error.data?.blocked) {
+      $('cheating-modal')?.classList.add('hidden');
+      handleBlocked('excessive_keys', error.message || 'Bloklandingiz.');
+    } else {
+      toast(error.message || 'Qoidabuzarlikni yuborishda aloqa xatosi.', 'error');
+    }
+  } finally {
+    S.violationPending = false;
   }
 });

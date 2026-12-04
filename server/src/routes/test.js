@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const Subject = require('../models/Subject');
@@ -13,23 +14,31 @@ const examCycleUtil = require('../utils/examCycle');
 const activeSessions = new Map();
 const starting = new Set();
 const violationReasons = new Set(['keyboard_attempt', 'windows_key', 'forbidden_shortcut', 'focus_lost', 'window_minimized', 'window_closed', 'guard_stopped']);
+const countableViolationReasons = new Set(['keyboard_attempt', 'windows_key', 'forbidden_shortcut', 'focus_lost', 'window_minimized', 'window_closed']);
 router.post('/violation', authenticateStudent, async (req, res) => {
   const {sessionId, reason, eventId} = req.body;
   if (!/^[a-f0-9]{24}$/i.test(sessionId || '') || !violationReasons.has(reason)) {
     return res.status(400).json({error: 'Invalid violation'});
   }
   const userId = String(req.userId);
-  if (reason === 'keyboard_attempt' && !/^[a-f0-9-]{36}$/i.test(eventId || ''))
+  const validEventId = /^[a-f0-9-]{36}$/i.test(eventId || '')
+    ? eventId
+    : (reason === 'keyboard_attempt' ? null : crypto.randomUUID());
+  if (!validEventId) {
     return res.status(400).json({error: 'Invalid event ID'});
+  }
   try {
     let session = await TestSession.findOne({_id: sessionId, userId, status: 'active'}).lean();
     if (!session) return res.status(409).json({error: 'No matching active session'});
-    if (reason === 'keyboard_attempt') {
-      session = await TestSession.findOneAndUpdate({_id: sessionId, userId, status: 'active', 'keyboardAttempts.2': {$exists:false}},
-        {$addToSet: {keyboardAttempts: eventId}}, {new:true}).lean() || session;
+    if (countableViolationReasons.has(reason)) {
+      session = await TestSession.findOneAndUpdate(
+        {_id: sessionId, userId, status: 'active', 'keyboardAttempts.2': {$exists: false}},
+        {$addToSet: {keyboardAttempts: validEventId}},
+        {new: true}
+      ).lean() || session;
       const count = session.keyboardAttempts?.length || 0;
       req.app.locals.wsServer?.broadcastAdmins({type:'proctor_warning', userId, reason, count, at:new Date().toISOString()});
-      if (count < 3) return res.json({success:true, blocked:false, count});
+      if (count < 3) return res.json({success:true, blocked:false, count, maxAttempts: 3, reason});
     }
     const blockedAt = new Date();
     const changed = await User.findOneAndUpdate({_id: userId, status: {$ne: 'blocked'}}, {
@@ -40,10 +49,10 @@ router.post('/violation', authenticateStudent, async (req, res) => {
     activeSessions.delete(userId);
     await TestSession.updateMany({userId, status: 'active'}, {$set: {status: 'interrupted'}});
     if (changed) await BlockLog.create({userId, reason: 'excessive_keys', description: `Exam violation: ${reason}; session: ${sessionId}`, blockedAt});
-    const message = {type: 'blocked', reason: 'excessive_keys', message: 'Imtihon qoidasi buzildi. Adminga murojaat qiling.'};
+    const message = {type: 'blocked', reason: 'excessive_keys', message: '3 marta klaviatura cheating qilganingiz uchun bloklandingiz. Adminga murojaat qiling.'};
     req.app.locals.wsServer?.broadcast(userId, message);
     req.app.locals.wsServer?.broadcastAdmins({type: 'user_blocked', userId, reason, at: blockedAt.toISOString()});
-    return res.json({success: true, blocked:true});
+    return res.json({success: true, blocked:true, count: 3, maxAttempts: 3});
   } catch (error) {
     console.error('Violation report failed:', error);
     return res.status(500).json({error: 'Violation report failed'});

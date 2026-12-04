@@ -3,11 +3,14 @@ const path = require('path');
 const fs   = require('fs');
 const { spawn } = require('child_process');
 const readline = require('readline');
-let guardProcess, guardReady, violationSent = false;
+let guardProcess, guardReady, lastViolationAt = 0;
+const VIOLATION_COOLDOWN_MS = 1000;
 
 function reportViolation(reason) {
-  if (!testActive || violationSent || allowQuit) return;
-  violationSent = true;
+  if (!testActive || allowQuit) return;
+  const now = Date.now();
+  if (reason !== 'guard_stopped' && now - lastViolationAt < VIOLATION_COOLDOWN_MS) return;
+  lastViolationAt = now;
   mainWindow?.webContents.send('exam-violation', reason);
 }
 
@@ -165,7 +168,7 @@ ipcMain.handle('prepare-guard', () => prepareGuard());
 ipcMain.on('test-active', (_event, active) => {
   if (_event.sender !== mainWindow?.webContents) return;
   testActive = active === true;
-  if (testActive) {violationSent = false;if (!mainWindow.isFocused()) reportViolation('focus_lost');}
+  if (testActive) {lastViolationAt = 0;if (!mainWindow.isFocused()) reportViolation('focus_lost');}
 });
 ipcMain.on('force-quit', () => {
   if (testActive) return;
