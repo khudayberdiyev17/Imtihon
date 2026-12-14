@@ -252,28 +252,29 @@ router.delete('/:id', authenticateAdmin, async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (await TestSession.exists({userId:id})) return res.status(409).json({error:'User has exam history; block the account instead'});
-    const user = await User.findByIdAndDelete(id);
+    if (!/^[a-f0-9]{24}$/i.test(id)) return res.status(400).json({error: 'Invalid user ID'});
+    // Stop new authenticated requests while deleting. Keep the account until
+    // cleanup succeeds so the administrator can retry a failed deletion.
+    const user = await User.findOneAndUpdate({_id: id, role: 'student'}, {$set: {status: 'blocked'}});
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    // Cascade: remove all test sessions and block logs
+    const { activeSessions } = require('../routes/test');
+    const session = activeSessions.get(id);
+    if (session?.timeoutHandle) clearTimeout(session.timeoutHandle);
+    activeSessions.delete(id);
+
+    // Cascade: remove all test sessions and block logs, including exam history.
     const [sessions, logs] = await Promise.all([
       TestSession.deleteMany({ userId: id }),
       BlockLog.deleteMany({ userId: id }),
     ]);
+    await User.deleteOne({_id: id, role: 'student'});
 
     // If user is mid-test, kick them out via WebSocket + clean activeSessions
     const wsServer = req.app.locals.wsServer;
     if (wsServer) {
-      // Remove from in-memory active sessions
-      const { activeSessions } = require('../routes/test');
-      const session = activeSessions.get(id);
-      if (session) {
-        if (session.timeoutHandle) clearTimeout(session.timeoutHandle);
-        activeSessions.delete(id);
-      }
       // Send disconnect message to client
       wsServer.broadcast(id, {
         type: 'blocked',
