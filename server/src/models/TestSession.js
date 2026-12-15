@@ -13,6 +13,15 @@ const testSessionSchema = new mongoose.Schema({
   subjectId: { type: mongoose.Schema.Types.ObjectId, ref: 'Subject', required: true },
   stackId: { type: mongoose.Schema.Types.ObjectId, ref: 'MonthlyStack', default: null },
   subjectName: { type: String, default: '' },
+  disciplineId: { type: mongoose.Schema.Types.ObjectId, ref: 'Discipline', default: null },
+  gradeLabel: { type: String, default: '' },
+  // Akkaunt o'chirilsa ham natija hisobotda qolishi uchun o'quvchi nusxasi
+  studentSnapshot: {
+    firstName: { type: String, default: '' },
+    lastName: { type: String, default: '' },
+    username: { type: String, default: '' },
+    className: { type: String, default: '' }
+  },
   examMonth: { type: String, default: null },
   examCycle: { type: Number, default: 1 },
   status: { 

@@ -12,8 +12,13 @@ const questionSchema = new mongoose.Schema({
   imageBase64: { type: String, default: null }
 });
 
+// Har bir Subject — bitta fanning bitta sinf testi (masalan, Kiberxavfsizlik,
+// 7-sinf). name — fan nomi (Discipline.name nusxasi), grades — test qamraydigan
+// sinf darajalari. Bo'sh grades — "Umumiy" test (sinflarga bo'linmagan).
 const subjectSchema = new mongoose.Schema({
-  name: { type: String, required: true, unique: true },
+  name: { type: String, required: true },
+  disciplineId: { type: mongoose.Schema.Types.ObjectId, ref: 'Discipline', default: null },
+  grades: { type: [Number], default: [] },
   description: { type: String, default: '' },
   totalTimeLimit: { type: Number, required: true }, // Total time in minutes for the whole test
   passingThreshold: {
@@ -30,6 +35,9 @@ const subjectSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
 });
+
+subjectSchema.index({ disciplineId: 1 });
+subjectSchema.index({ name: 1 });
 
 subjectSchema.pre('save', function(next) {
   this.updatedAt = Date.now();

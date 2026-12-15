@@ -9,6 +9,7 @@ const BlockLog = require('../models/BlockLog');
 const { authenticateStudent } = require('../middleware/auth');
 const examCycleUtil = require('../utils/examCycle');
 const openGradingUtil = require('../utils/openGrading');
+const { testDisplayName, gradeLabel } = require('../utils/grades');
 
 // Global map to track active test sessions (in-memory for real-time tracking)
 // Key: userId, Value: { subjectId, startTime, lastHeartbeat, timeoutHandle, ... }
@@ -173,7 +174,7 @@ router.get('/questions', async (req, res) => {
 
     // Get the subject
     const subject = await Subject.findById(subjectId);
-    if (subject && !(req.user.subjects || []).includes(subject.name)) return res.status(403).json({ error: 'Subject not assigned' });
+    if (subject && !(req.user.tests || []).some(id => String(id) === String(subject._id))) return res.status(403).json({ error: 'Subject not assigned' });
     if (subject && (!subject.questions.length || subject.totalTimeLimit <= 0)) return res.status(400).json({ error: 'Invalid exam configuration' });
     if (!subject) {
       return res.status(404).json({ error: 'Subject not found' });
@@ -249,7 +250,15 @@ router.get('/questions', async (req, res) => {
       userId: req.userId,
       subjectId: subject._id,
       stackId: targetStack?._id || null,
-      subjectName: subject.name,
+      subjectName: testDisplayName(subject),
+      disciplineId: subject.disciplineId || null,
+      gradeLabel: (subject.grades || []).length ? gradeLabel(subject.grades) : '',
+      studentSnapshot: {
+        firstName: req.user.firstName || '',
+        lastName: req.user.lastName || '',
+        username: req.user.username || '',
+        className: req.user.className || ''
+      },
       examMonth,
       totalQuestions: subject.questions.length,
       status: 'active',

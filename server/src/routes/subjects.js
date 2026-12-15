@@ -7,6 +7,25 @@ const { authenticateStudent, authenticateAdmin } = require('../middleware/auth')
 const { subjectFetchLimiter } = require('../middleware/rateLimiter');
 const { getStackStatus } = require('../utils/examCycle');
 const { validateAndNormalizeQuestions } = require('../utils/openGrading');
+const Discipline = require('../models/Discipline');
+const User = require('../models/User');
+const { normalizeGrades, gradeLabel, overlappingGrades } = require('../utils/grades');
+
+const ID_RE = /^[a-f0-9]{24}$/i;
+
+/**
+ * Fan ichida sinf darajalari ustma-ust tushmasligini tekshiradi.
+ * Xato matnini yoki null qaytaradi.
+ */
+async function checkGradeConflict(disciplineId, grades, excludeId = null) {
+  const siblings = await Subject.find({ disciplineId }).select('grades').lean();
+  if (!grades.length) {
+    const generic = siblings.some(s => !(s.grades || []).length && String(s._id) !== String(excludeId));
+    return generic ? 'Bu fanda "Umumiy" test allaqachon bor. Sinf darajalarini belgilang.' : null;
+  }
+  const clash = overlappingGrades(grades, siblings, excludeId);
+  return clash.length ? `Bu fanda ${clash.join(', ')}-sinf uchun test allaqachon bor.` : null;
+}
 
 // Get all available subjects (for students) — governed by MonthlyStack if stacks exist
 router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
@@ -14,8 +33,8 @@ router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
     const user = req.user;
     const assignedSubjects = await Subject.find({
       isActive: true,
-      name: { $in: user.subjects || [] }
-    }).select('name description totalTimeLimit passingThreshold questions._id').lean();
+      _id: { $in: user.tests || [] }
+    }).select('name grades description totalTimeLimit passingThreshold questions._id').lean();
 
     const active = require('./test').activeSessions.get(String(user._id));
     const stacks = await MonthlyStack.find({}).sort({ createdAt: -1 }).lean();
@@ -60,6 +79,7 @@ router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
           stackId: String(targetStack._id),
           stackTitle: targetStack.title || '',
           name: subject.name,
+          gradeLabel: gradeLabel(subject.grades),
           description: subject.description,
           totalTimeLimit: subject.totalTimeLimit,
           remainingTime: active?.subjectId === subjectId ? Math.max(0, active.totalTimeLimit - (Date.now() - active.startTime)) : null,
@@ -96,6 +116,7 @@ router.get('/', authenticateStudent, subjectFetchLimiter, async (req, res) => {
         id: subjectId,
         stackId: null,
         name: subject.name,
+        gradeLabel: gradeLabel(subject.grades),
         description: subject.description,
         totalTimeLimit: subject.totalTimeLimit,
         remainingTime: active?.subjectId === subjectId ? Math.max(0, active.totalTimeLimit - (Date.now() - active.startTime)) : null,
@@ -148,6 +169,8 @@ router.get('/admin', authenticateAdmin, async (req, res) => {
 
     res.json(subjects.map(s => ({
       ...s,
+      grades: s.grades || [],
+      gradeLabel: gradeLabel(s.grades),
       completedTotal: countMap.get(String(s._id)) || 0,
       stacks: stacksBySubject.get(String(s._id)) || []
     })));
@@ -160,11 +183,17 @@ router.get('/admin', authenticateAdmin, async (req, res) => {
 // Create a new subject (admin only), optionally attaching directly to a MonthlyStack
 router.post('/', authenticateAdmin, async (req, res) => {
   try {
-    const { name, description, totalTimeLimit, passingThreshold, questions, stackId } = req.body;
+    const { disciplineId, description, totalTimeLimit, passingThreshold, questions, stackId } = req.body;
 
-    if (!name || !totalTimeLimit) {
-      return res.status(400).json({ error: 'Name and totalTimeLimit are required' });
+    if (!ID_RE.test(String(disciplineId || '')) || !totalTimeLimit) {
+      return res.status(400).json({ error: 'Fan va umumiy vaqt kiritilishi shart.' });
     }
+    const discipline = await Discipline.findById(disciplineId).lean();
+    if (!discipline) return res.status(404).json({ error: 'Fan topilmadi' });
+    const grades = normalizeGrades(req.body.grades);
+    if (!grades) return res.status(400).json({ error: 'Sinf darajalari 1–11 oralig‘ida bo‘lishi kerak.' });
+    const conflict = await checkGradeConflict(discipline._id, grades);
+    if (conflict) return res.status(409).json({ error: conflict });
 
     const parsed = validateAndNormalizeQuestions(questions || []);
     if (!parsed.valid) {
@@ -172,7 +201,9 @@ router.post('/', authenticateAdmin, async (req, res) => {
     }
 
     const subject = new Subject({
-      name,
+      name: discipline.name,
+      disciplineId: discipline._id,
+      grades,
       description: description || '',
       totalTimeLimit,
       passingThreshold: {
@@ -205,14 +236,20 @@ router.post('/', authenticateAdmin, async (req, res) => {
 router.put('/:id', authenticateAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, description, totalTimeLimit, passingThreshold, questions, isActive } = req.body;
+    const { description, totalTimeLimit, passingThreshold, questions, isActive } = req.body;
 
     const subject = await Subject.findById(id);
     if (!subject) {
       return res.status(404).json({ error: 'Subject not found' });
     }
 
-    if (name) subject.name = name;
+    if (req.body.grades !== undefined) {
+      const grades = normalizeGrades(req.body.grades);
+      if (!grades) return res.status(400).json({ error: 'Sinf darajalari 1–11 oralig‘ida bo‘lishi kerak.' });
+      const conflict = await checkGradeConflict(subject.disciplineId, grades, subject._id);
+      if (conflict) return res.status(409).json({ error: conflict });
+      subject.grades = grades;
+    }
     if (description !== undefined) subject.description = description;
     if (totalTimeLimit) subject.totalTimeLimit = totalTimeLimit;
     if (passingThreshold) subject.passingThreshold = passingThreshold;
@@ -245,6 +282,7 @@ router.delete('/:id', authenticateAdmin, async (req, res) => {
       return res.status(404).json({ error: 'Subject not found' });
     }
     await MonthlyStack.updateMany({ subjects: subject._id }, { $pull: { subjects: subject._id } });
+    await User.updateMany({ tests: subject._id }, { $pull: { tests: subject._id } });
     res.json({ message: 'Subject deleted successfully' });
   } catch (error) {
     console.error('Delete subject error:', error);

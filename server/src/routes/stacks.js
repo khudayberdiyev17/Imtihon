@@ -23,6 +23,9 @@ function enrichStack(stack, statsByStack = {}) {
     return {
       _id: subj._id,
       name: subj.name,
+      grades: subj.grades || [],
+      gradeLabel: require('../utils/grades').gradeLabel(subj.grades),
+      disciplineId: subj.disciplineId || null,
       description: subj.description || '',
       totalTimeLimit: subj.totalTimeLimit,
       passingThreshold: subj.passingThreshold || { thresholdType: 'percent', thresholdValue: 60 },
@@ -50,7 +53,7 @@ router.get('/', authenticateAdmin, async (req, res) => {
     const [stacks, sessionCounts] = await Promise.all([
       MonthlyStack.find({})
         .sort({ createdAt: -1 })
-        .populate('subjects', 'name description totalTimeLimit passingThreshold questions._id isActive'),
+        .populate('subjects', 'name grades disciplineId description totalTimeLimit passingThreshold questions._id isActive'),
       TestSession.aggregate([
         { $match: { status: 'completed', stackId: { $ne: null } } },
         { $group: { _id: { stackId: '$stackId', subjectId: '$subjectId' }, count: { $sum: 1 } } }
@@ -106,7 +109,7 @@ router.post('/', authenticateAdmin, async (req, res) => {
     });
 
     await stack.save();
-    await stack.populate('subjects', 'name description totalTimeLimit passingThreshold questions._id isActive');
+    await stack.populate('subjects', 'name grades disciplineId description totalTimeLimit passingThreshold questions._id isActive');
     res.status(201).json(enrichStack(stack));
   } catch (error) {
     console.error('Create stack error:', error);
@@ -147,7 +150,7 @@ router.put('/:id', authenticateAdmin, async (req, res) => {
     }
 
     await stack.save();
-    await stack.populate('subjects', 'name description totalTimeLimit passingThreshold questions._id isActive');
+    await stack.populate('subjects', 'name grades disciplineId description totalTimeLimit passingThreshold questions._id isActive');
     res.json(enrichStack(stack));
   } catch (error) {
     console.error('Update stack error:', error);
@@ -178,7 +181,7 @@ router.post('/:id/reopen', authenticateAdmin, async (req, res) => {
     stack.deadlineAt = parsedDeadline;
     stack.closedManually = false;
     await stack.save();
-    await stack.populate('subjects', 'name description totalTimeLimit passingThreshold questions._id isActive');
+    await stack.populate('subjects', 'name grades disciplineId description totalTimeLimit passingThreshold questions._id isActive');
     res.json(enrichStack(stack));
   } catch (error) {
     console.error('Reopen stack error:', error);
@@ -193,7 +196,7 @@ router.post('/:id/close', authenticateAdmin, async (req, res) => {
     if (!stack) return res.status(404).json({ error: 'Oylik stack topilmadi' });
     stack.closedManually = true;
     await stack.save();
-    await stack.populate('subjects', 'name description totalTimeLimit passingThreshold questions._id isActive');
+    await stack.populate('subjects', 'name grades disciplineId description totalTimeLimit passingThreshold questions._id isActive');
     res.json(enrichStack(stack));
   } catch (error) {
     console.error('Close stack error:', error);
@@ -207,7 +210,7 @@ router.post('/:id/subjects', authenticateAdmin, async (req, res) => {
     const stack = await MonthlyStack.findById(req.params.id);
     if (!stack) return res.status(404).json({ error: 'Oylik stack topilmadi' });
 
-    const { subjectIds, name, description, totalTimeLimit, passingThreshold, questions } = req.body;
+    const { subjectIds } = req.body;
     const toAdd = [];
 
     if (Array.isArray(subjectIds) && subjectIds.length > 0) {
@@ -215,27 +218,8 @@ router.post('/:id/subjects', authenticateAdmin, async (req, res) => {
       found.forEach(s => toAdd.push(s._id));
     }
 
-    if (name && totalTimeLimit) {
-      const parsed = validateAndNormalizeQuestions(questions || []);
-      if (!parsed.valid) {
-        return res.status(400).json({ error: parsed.error || 'Invalid question format' });
-      }
-      const subject = new Subject({
-        name,
-        description: description || '',
-        totalTimeLimit,
-        passingThreshold: {
-          thresholdType:  passingThreshold?.thresholdType  || 'percent',
-          thresholdValue: passingThreshold?.thresholdValue != null ? passingThreshold.thresholdValue : 60
-        },
-        questions: parsed.questions
-      });
-      await subject.save();
-      toAdd.push(subject._id);
-    }
-
     if (!toAdd.length) {
-      return res.status(400).json({ error: 'Kamida bitta fan tanlang yoki kiriting' });
+      return res.status(400).json({ error: 'Kamida bitta sinf testini tanlang' });
     }
 
     await MonthlyStack.updateOne(
@@ -244,7 +228,7 @@ router.post('/:id/subjects', authenticateAdmin, async (req, res) => {
     );
 
     const updated = await MonthlyStack.findById(stack._id)
-      .populate('subjects', 'name description totalTimeLimit passingThreshold questions._id isActive');
+      .populate('subjects', 'name grades disciplineId description totalTimeLimit passingThreshold questions._id isActive');
     res.status(201).json(enrichStack(updated));
   } catch (error) {
     console.error('Add subject to stack error:', error);
@@ -263,7 +247,7 @@ router.delete('/:id/subjects/:subjectId', authenticateAdmin, async (req, res) =>
       id,
       { $pull: { subjects: subjectId }, $set: { updatedAt: new Date() } },
       { new: true }
-    ).populate('subjects', 'name description totalTimeLimit passingThreshold questions._id isActive');
+    ).populate('subjects', 'name grades disciplineId description totalTimeLimit passingThreshold questions._id isActive');
 
     if (!updated) return res.status(404).json({ error: 'Oylik stack topilmadi' });
     res.json(enrichStack(updated));

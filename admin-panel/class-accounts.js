@@ -1,4 +1,4 @@
-let classCards = [], classCardsDownloaded = false, classAccountsBusy = false;
+let classCards = [], classCardsDownloaded = false, classAccountsBusy = false, classTestsTouched = false;
 const classAccountEl = id => document.getElementById('class-accounts-' + id);
 
 async function openClassAccounts() {
@@ -13,7 +13,9 @@ async function openClassAccounts() {
           <label class="text-sm">Sinf<input id="class-accounts-class" required maxlength="40" placeholder="7-A" class="block w-full border rounded-lg px-3 py-2 mt-1"></label>
           <label class="text-sm">O‘quvchilar soni<input id="class-accounts-count" required type="number" min="1" max="50" value="30" class="block w-full border rounded-lg px-3 py-2 mt-1"></label>
         </div>
-        <p class="text-sm font-semibold mb-2">Fanlar</p><div id="class-accounts-subjects" class="border rounded-lg p-3 max-h-40 overflow-auto space-y-2"></div>
+        <p class="text-sm font-semibold mb-1">Bu sinf qaysi fandan qaysi testni ishlaydi</p>
+        <p class="text-xs text-slate-500 mb-2">Sinf nomini yozsangiz (masalan, 7-A), mos sinf testlari avtomatik tanlanadi. Kerak bo‘lsa o‘zgartiring.</p>
+        <div id="class-accounts-subjects" class="border rounded-lg max-h-72 overflow-auto divide-y divide-slate-100"></div>
         <p class="text-xs text-slate-500 my-3">Har bir ID — bitta o‘quvchi uchun. Ism-familiyani o‘quvchi kiritadi. Parolli kartochkalarni PDF qilib saqlang.</p>
         <button id="class-accounts-create" class="bg-blue-600 text-white rounded-lg px-4 py-2 font-semibold" type="submit">ID yaratish</button>
       </form>
@@ -24,24 +26,26 @@ async function openClassAccounts() {
     dialog.addEventListener('cancel', event => {event.preventDefault();closeClassAccounts();});
     classAccountEl('form').onsubmit = createClassAccounts;
     classAccountEl('download').onclick = downloadClassCards;
+    classAccountEl('class').addEventListener('input', () => {if (!classTestsTouched) renderClassAccountTests();});
+    classAccountEl('subjects').addEventListener('change', () => {classTestsTouched = true;});
   }
   classAccountEl('dialog').showModal();
   if (classCards.length) return;
   classAccountEl('create').disabled = true;
   classAccountEl('status').textContent = 'Fanlar yuklanmoqda…';
   try {
-    const res = await apiFetch('/users/export?metadata=1');
-    const data = await res.json();if (!res.ok) throw Error(data.error);
-    classAccountEl('subjects').replaceChildren();
-    data.subjects.forEach(subject => {
-      const label = document.createElement('label'), checkbox = document.createElement('input');
-      label.className = 'flex items-center gap-2 text-sm';
-      checkbox.type = 'checkbox';checkbox.value = subject.name;
-      label.append(checkbox,document.createTextNode(subject.name));classAccountEl('subjects').appendChild(label);
-    });
-    classAccountEl('status').textContent = data.subjects.length ? '' : 'Avval fan yarating.';
-    classAccountEl('create').disabled = !data.subjects.length;
+    await loadDisciplines();
+    classTestsTouched = false;
+    renderClassAccountTests();
+    const hasTests = allDisciplines.some(d => (d.tests || []).length);
+    classAccountEl('status').textContent = hasTests ? '' : 'Avval «Fanlar» bo‘limida sinf testlarini yarating.';
+    classAccountEl('create').disabled = !hasTests;
   } catch (e) {classAccountEl('status').textContent = e.message;}
+}
+
+function renderClassAccountTests() {
+  const grade = gradeFromClassNameUi(classAccountEl('class').value);
+  renderTestMatrix(classAccountEl('subjects'), {grade, autoPick: Boolean(grade)});
 }
 
 function closeClassAccounts() {
@@ -49,19 +53,22 @@ function closeClassAccounts() {
   if (classCards.length && !classCardsDownloaded && !confirm('Kartochkalar PDF qilib yuklanmagan. Parollar bu oynani yopgach qayta ko‘rsatilmaydi. Yopilsinmi?')) return;
   classAccountEl('dialog').close();
   classCards = [];classCardsDownloaded = false;
-  classAccountEl('form').reset();classAccountEl('form').classList.remove('hidden');
+  classAccountEl('form').reset();classAccountEl('form').classList.remove('hidden');classTestsTouched = false;
   classAccountEl('download').classList.add('hidden');
 }
 
 async function createClassAccounts(event) {
   event.preventDefault();if (classAccountsBusy) return;
-  const subjects = [...classAccountEl('subjects').querySelectorAll('input:checked')].map(el => el.value);
-  if (!subjects.length) {classAccountEl('status').textContent = 'Kamida bitta fan tanlang.';return;}
+  const tests = readTestMatrix(classAccountEl('subjects'));
+  if (!tests.length) {classAccountEl('status').textContent = 'Kamida bitta fan testini tanlang.';return;}
+  const className = classAccountEl('class').value.trim(), count = Number(classAccountEl('count').value);
+  const summary = testMatrixSummary(classAccountEl('subjects')).map(line => '  • ' + line).join('\n');
+  if (!confirm(`${className} sinfi uchun ${count} ta akkaunt yaratiladi.\n\nO‘quvchilar quyidagi testlarni ishlaydi:\n${summary}\n\nTo‘g‘rimi?`)) return;
   classAccountsBusy = true;classAccountEl('create').disabled = true;
   classAccountEl('status').textContent = 'Akkauntlar yaratilmoqda. Oynani yopmang…';
   try {
     const res = await apiFetch('/users/class-accounts', {method:'POST', body:JSON.stringify({
-      className:classAccountEl('class').value.trim(), count:Number(classAccountEl('count').value), subjects
+      className, count, tests
     })});
     const data = await res.json();if (!res.ok) throw Error(data.error);
     classCards = data.cards;classCardsDownloaded = false;

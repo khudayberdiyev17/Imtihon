@@ -23,6 +23,16 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
+    // Oy yakunida arxivlangan kartochka akkaunti
+    if (user.archivedAt) {
+      const ok = await bcrypt.compare(password, user.password);
+      if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(403).json({
+        error: 'Account archived',
+        message: 'Bu kartochka muddati tugagan. Yangi kartochka oling.'
+      });
+    }
+
     // Check if user is blocked
     if (user.status === 'blocked') {
       let message = 'Siz klaviaturadan ko\'p foydalandingiz va bloklandingiz. Adminga murojaat qiling';

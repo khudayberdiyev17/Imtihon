@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const User = require('../models/User');
 const BlockLog = require('../models/BlockLog');
@@ -6,7 +7,39 @@ const TestSession = require('../models/TestSession');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { authenticateAdmin, generateToken } = require('../middleware/auth');
-const { getSessionMonth, buildMonthlyStats } = require('../utils/examCycle');
+const { getSessionMonth, buildMonthlyStats, sessionStudent, sessionSubjectName } = require('../utils/examCycle');
+const { validateTestAssignment } = require('../utils/grades');
+
+const ID_RE = /^[a-f0-9]{24}$/i;
+
+/**
+ * Admin tanlagan sinf testi ID larini tekshiradi: hammasi mavjud va har bir
+ * fandan ko'pi bilan bitta. {tests, names} yoki {error} qaytaradi.
+ */
+async function resolveTests(ids, {allowEmpty = false} = {}) {
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !ID_RE.test(id))) {
+    return {error: 'Sinf testlari noto‘g‘ri tanlangan.'};
+  }
+  const unique = [...new Set(ids)];
+  if (!unique.length) return allowEmpty ? {tests: [], names: []} : {error: 'Kamida bitta fan testini tanlang.'};
+  const Subject = require('../models/Subject');
+  const docs = await Subject.find({_id: {$in: unique}}).select('name disciplineId grades').lean();
+  if (docs.length !== unique.length) return {error: 'Tanlangan sinf testi topilmadi.'};
+  const conflict = validateTestAssignment(docs);
+  if (conflict) return {error: conflict};
+  return {tests: docs.map(d => d._id), names: [...new Set(docs.map(d => d.name))]};
+}
+
+// Akkaunt o'chirilishidan oldin natijalarga o'quvchi nusxasini yozib qo'yadi,
+// shunda hisobot va reytinglarda ism-familiya saqlanadi.
+async function snapshotStudentsIntoSessions(users) {
+  for (const u of users) {
+    await TestSession.updateMany(
+      {userId: u._id, $or: [{'studentSnapshot.username': {$in: [null, '']}}, {studentSnapshot: {$exists: false}}]},
+      {$set: {studentSnapshot: {firstName: u.firstName || '', lastName: u.lastName || '', username: u.username || '', className: u.className || ''}}}
+    );
+  }
+}
 
 // Dashboard monthly statistics, stack history, and nominations (admin only)
 router.get('/dashboard-stats', authenticateAdmin, async (req, res) => {
@@ -23,9 +56,9 @@ router.get('/dashboard-stats', authenticateAdmin, async (req, res) => {
       Subject.find({}).select('name examDeadline examMonth examCycle examOpenedAt examClosedManually createdAt').lean(),
       MonthlyStack.find({}).select('month title deadlineAt closedManually subjects createdAt').sort({ createdAt: -1 }).lean(),
       TestSession.find({ status: 'completed' })
-        .select('userId subjectId stackId subjectName examMonth examCycle score correctAnswers totalQuestions passed completedAt endTime startTime')
+        .select('userId subjectId stackId subjectName studentSnapshot examMonth examCycle score correctAnswers totalQuestions passed completedAt endTime startTime')
         .populate('userId', 'firstName lastName username className')
-        .populate('subjectId', 'name passingThreshold')
+        .populate('subjectId', 'name grades passingThreshold')
         .lean()
     ]);
 
@@ -45,36 +78,87 @@ router.get('/dashboard-stats', authenticateAdmin, async (req, res) => {
 });
 
 // Compact export data: no passwords, images, drafts or answer keys.
+// Oy + sinf tanlansa: o'sha oyning o'quvchilari va ular ishlagan/biriktirilgan
+// sinf testlari avtomatik olinadi. O'chirilgan akkauntlar natijasi nusxadan olinadi.
+const EXPORT_NO_CLASS = 'Sinf belgilanmagan';
+const exportClassOf = name => (typeof name === 'string' && name.trim()) || EXPORT_NO_CLASS;
+
 router.get('/export', authenticateAdmin, async (req, res) => {
   try {
     const Subject = require('../models/Subject');
-    const classes = await User.distinct('className', {role:'student'});
-    const subjects = await Subject.aggregate([{$project:{name:1, questionCount:{$size:{$ifNull:['$questions',[]]}}}},{$sort:{name:1}}]);
+    const { testDisplayName } = require('../utils/grades');
+    const toSubject = s => ({_id: s._id, name: testDisplayName(s), questionCount: s.questionCount, minGrade: (s.grades || [])[0] || 0});
+    const bySubjectName = (x, y) => x.name.localeCompare(y.name, 'uz') || x.minGrade - y.minGrade;
+    const userMonth = u => getSessionMonth({startTime: u.createdAt});
+
+    const sessions = await TestSession.find({status:'completed'})
+      .select('userId subjectId examMonth examCycle totalQuestions correctAnswers score completedAt endTime startTime studentSnapshot')
+      .sort({completedAt:-1,_id:-1}).lean();
+    const users = await User.find({role:'student'}).select('firstName lastName username className tests archivedAt createdAt').lean();
+    const userById = new Map(users.map(u => [String(u._id), u]));
+    const sessionClass = s => exportClassOf(userById.get(String(s.userId))?.className ?? s.studentSnapshot?.className);
+
     if (req.query.metadata === '1') {
-      const completedDocs = await TestSession.find({status:'completed'}).select('examMonth completedAt endTime startTime').lean();
-      const months = [...new Set(completedDocs.map(d => getSessionMonth(d)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
-      return res.json({classes:classes.sort(), subjects, months});
+      // Har bir oy uchun shu oyda kartochka olgan yoki test ishlagan sinflar
+      const classesByMonth = {};
+      const add = (m, c) => { if (!m) return; (classesByMonth[m] ||= new Set()).add(c); };
+      for (const s of sessions) add(getSessionMonth(s), sessionClass(s));
+      for (const u of users) add(userMonth(u), exportClassOf(u.className));
+      const months = Object.keys(classesByMonth).sort((a, b) => b.localeCompare(a));
+      const sortCls = list => [...list].sort((a, b) => a.localeCompare(b, 'uz', {numeric: true}));
+      const all = new Set(); months.forEach(m => classesByMonth[m].forEach(c => all.add(c)));
+      return res.json({
+        months,
+        classes: sortCls(all),
+        classesByMonth: Object.fromEntries(months.map(m => [m, sortCls(classesByMonth[m])]))
+      });
     }
-    const filter = {role:'student'};
-    if (typeof req.query.className === 'string') filter.className = req.query.className;
-    const students = await User.find(filter).select('firstName lastName username className').sort({lastName:1,firstName:1,_id:1}).lean();
-    const ids = typeof req.query.subjectIds === 'string' ? req.query.subjectIds.split(',') : subjects.map(s=>String(s._id));
-    const selected = subjects.filter(s=>ids.includes(String(s._id)));
-    if (!selected.length) return res.status(400).json({error:'Kamida bitta fan tanlang'});
-    let results = await TestSession.find({status:'completed',userId:{$in:students.map(s=>s._id)},subjectId:{$in:selected.map(s=>s._id)}})
-      .select('userId subjectId examMonth examCycle totalQuestions correctAnswers score completedAt endTime startTime').sort({completedAt:-1,_id:-1}).lean();
-    const monthFilter = typeof req.query.month === 'string' ? req.query.month.trim() : '';
-    if (monthFilter && monthFilter !== '*' && monthFilter !== 'all') {
-      results = results.filter(r => getSessionMonth(r) === monthFilter);
+
+    const month = typeof req.query.month === 'string' && !['', '*', 'all'].includes(req.query.month.trim()) ? req.query.month.trim() : null;
+    const cls = typeof req.query.className === 'string' && req.query.className !== '*' ? exportClassOf(req.query.className) : null;
+
+    let results = sessions.filter(s => (!month || getSessionMonth(s) === month) && (!cls || sessionClass(s) === cls));
+
+    // O'quvchilar: shu oyda kartochka olgan faol/arxiv akkauntlar + natijasi bor o'quvchilar
+    const studentMap = new Map();
+    for (const u of users) {
+      if (cls && exportClassOf(u.className) !== cls) continue;
+      if (month ? userMonth(u) !== month : u.archivedAt) continue;
+      studentMap.set(String(u._id), u);
     }
-    res.json({students,subjects:selected,results});
+    for (const s of results) {
+      const id = String(s.userId);
+      if (studentMap.has(id)) continue;
+      const u = userById.get(id);
+      if (u) studentMap.set(id, u);
+      else if (s.studentSnapshot) studentMap.set(id, {_id: s.userId, ...s.studentSnapshot});
+    }
+    const students = [...studentMap.values()]
+      .map(u => ({_id: u._id, firstName: u.firstName, lastName: u.lastName, username: u.username, className: u.className}))
+      .sort((a, b) => exportClassOf(a.className).localeCompare(exportClassOf(b.className), 'uz', {numeric: true}) ||
+        (a.lastName || '').localeCompare(b.lastName || '', 'uz') || (a.firstName || '').localeCompare(b.firstName || '', 'uz'));
+
+    // Fanlar: o'quvchilarga biriktirilgan va natijalarda uchragan testlar
+    const subjectIds = new Set(results.map(r => String(r.subjectId)));
+    for (const st of students) for (const t of (userById.get(String(st._id))?.tests || [])) subjectIds.add(String(t));
+    const subjectDocs = await Subject.aggregate([
+      {$match: {_id: {$in: [...subjectIds].filter(id => mongoose.isValidObjectId(id)).map(id => new mongoose.Types.ObjectId(id))}}},
+      {$project: {name: 1, grades: 1, questionCount: {$size: {$ifNull: ['$questions', []]}}}}
+    ]);
+    const subjects = subjectDocs.map(toSubject).sort(bySubjectName);
+    const known = new Set(subjects.map(s => String(s._id)));
+    results = results.filter(r => known.has(String(r.subjectId)))
+      .map(({studentSnapshot, ...r}) => r);
+
+    res.json({students, subjects, results});
   } catch(e) { console.error('Export error:',e);res.status(500).json({error:'Export ma’lumotlarini yuklab bo‘lmadi'}); }
 });
 
 // Get all users (admin only)
 router.get('/', authenticateAdmin, async (req, res) => {
   try {
-    const users = await User.find({ role: 'student' })
+    const filter = { role: 'student', archivedAt: req.query.archived === '1' ? { $ne: null } : null };
+    const users = await User.find(filter)
       .select('-password')
       .sort({ createdAt: -1 });
     res.json(users);
@@ -109,11 +193,10 @@ function genPassword() {
 
 const creatingClasses = new Set();
 router.post('/class-accounts', authenticateAdmin, async (req, res) => {
-  const {className, count, subjects} = req.body;
+  const {className, count, tests} = req.body;
   if (typeof className !== 'string' || !className.trim() || className.trim().length > 40 ||
-      !Number.isInteger(count) || count < 1 || count > 50 || !Array.isArray(subjects) ||
-      !subjects.length || subjects.some(s => typeof s !== 'string')) {
-    return res.status(400).json({error: 'Sinf, 1–50 ta akkaunt va kamida bitta fan tanlang.'});
+      !Number.isInteger(count) || count < 1 || count > 50 || !Array.isArray(tests) || !tests.length) {
+    return res.status(400).json({error: 'Sinf, 1–50 ta akkaunt va kamida bitta fan testini tanlang.'});
   }
   const adminId = String(req.userId);
   if (creatingClasses.has(adminId)) return res.status(409).json({error: 'Oldingi yaratish jarayoni tugashini kuting.'});
@@ -121,11 +204,8 @@ router.post('/class-accounts', authenticateAdmin, async (req, res) => {
   const cards = [];
   res.set('Cache-Control', 'no-store');
   try {
-    const Subject = require('../models/Subject');
-    const assigned = [...new Set(subjects)];
-    if (await Subject.countDocuments({name: {$in: assigned}}) !== assigned.length) {
-      return res.status(400).json({error: 'Tanlangan fan topilmadi.'});
-    }
+    const resolved = await resolveTests(tests);
+    if (resolved.error) return res.status(400).json({error: resolved.error});
     // Sequential hashing avoids a large CPU/memory spike on the small server.
     for (let i = 0; i < count; i++) {
       let username;
@@ -133,7 +213,7 @@ router.post('/class-accounts', authenticateAdmin, async (req, res) => {
       while (await User.exists({username}));
       const password = genPassword();
       await User.create({username, password: await bcrypt.hash(password, 10), className: className.trim(),
-        classLocked: true, subjects: assigned, role: 'student', status: 'active'});
+        classLocked: true, subjects: resolved.names, tests: resolved.tests, role: 'student', status: 'active'});
       cards.push({username, password, className: className.trim()});
     }
     return res.status(201).json({cards});
@@ -147,7 +227,9 @@ router.post('/class-accounts', authenticateAdmin, async (req, res) => {
 // Create a new student user (admin only)
 router.post('/', authenticateAdmin, async (req, res) => {
   try {
-    let { subjects, username, password } = req.body;
+    let { tests, username, password } = req.body;
+    const resolved = await resolveTests(tests || [], {allowEmpty: true});
+    if (resolved.error) return res.status(400).json({ error: resolved.error });
 
     // Auto-generate login if not provided
     if (!username) {
@@ -167,7 +249,8 @@ router.post('/', authenticateAdmin, async (req, res) => {
     const hashedPassword = await bcrypt.hash(generatedPassword, 10);
 
     const user = new User({
-      subjects: subjects || [],
+      subjects: resolved.names,
+      tests: resolved.tests,
       username,
       password: hashedPassword,
       role: 'student',
@@ -182,6 +265,7 @@ router.post('/', authenticateAdmin, async (req, res) => {
         id: user._id,
         username: user.username,
         subjects: user.subjects,
+        tests: user.tests,
         status: user.status
       },
       generatedPassword
@@ -192,19 +276,42 @@ router.post('/', authenticateAdmin, async (req, res) => {
   }
 });
 
+// Butun sinf akkauntlarining testlarini bir yo'la almashtirish (kartochkalar o'zgarmaydi)
+router.put('/class-tests', authenticateAdmin, async (req, res) => {
+  try {
+    const {className, tests} = req.body;
+    if (typeof className !== 'string' || !className.trim()) return res.status(400).json({error: 'Sinfni tanlang.'});
+    const resolved = await resolveTests(tests);
+    if (resolved.error) return res.status(400).json({error: resolved.error});
+    const result = await User.updateMany(
+      {role: 'student', archivedAt: null, className: className.trim()},
+      {$set: {tests: resolved.tests, subjects: resolved.names, updatedAt: new Date()}}
+    );
+    res.json({message: 'Sinf testlari yangilandi', updated: result.modifiedCount, matched: result.matchedCount});
+  } catch (error) {
+    console.error('Class tests update error:', error);
+    res.status(500).json({error: 'Sinf testlarini yangilab bo‘lmadi'});
+  }
+});
+
 // Update a user (admin only)
 router.put('/:id', authenticateAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { subjects, status, password } = req.body;
+    const { tests, status, password } = req.body;
 
     const user = await User.findById(id);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    if (subjects !== undefined) user.subjects = subjects;
-    if (status) user.status = status;
+    if (tests !== undefined) {
+      const resolved = await resolveTests(tests, {allowEmpty: true});
+      if (resolved.error) return res.status(400).json({ error: resolved.error });
+      user.tests = resolved.tests;
+      user.subjects = resolved.names;
+    }
+    if (status === 'active' || status === 'blocked') user.status = status;
     if (password) user.password = await bcrypt.hash(password, 10);
 
     await user.save();
@@ -215,12 +322,65 @@ router.put('/:id', authenticateAdmin, async (req, res) => {
         id: user._id,
         username: user.username,
         subjects: user.subjects,
+        tests: user.tests,
         status: user.status
       }
     });
   } catch (error) {
     console.error('Update user error:', error);
     res.status(500).json({ error: 'Failed to update user' });
+  }
+});
+
+// Oy yakuni: kartochka akkauntlarini arxivlash. Kirish yopiladi, natijalar qoladi.
+router.post('/archive', authenticateAdmin, async (req, res) => {
+  try {
+    const filter = {role: 'student', archivedAt: null};
+    if (typeof req.body.className === 'string' && req.body.className.trim()) filter.className = req.body.className.trim();
+    const users = await User.find(filter).select('_id').lean();
+    const ids = users.map(u => u._id);
+    if (!ids.length) return res.json({message: 'Arxivlanadigan akkaunt yo‘q', archived: 0});
+    const busy = await TestSession.countDocuments({userId: {$in: ids}, status: 'active'});
+    if (busy) return res.status(409).json({error: `${busy} ta o‘quvchi hozir test ishlayapti. Testlar tugagach qayta urining.`});
+    const result = await User.updateMany({_id: {$in: ids}, archivedAt: null}, {$set: {archivedAt: new Date()}});
+    const wsServer = req.app.locals.wsServer;
+    if (wsServer) {
+      for (const id of ids) wsServer.broadcast(String(id), {type: 'blocked', reason: 'admin_blocked', message: 'Kartochka muddati tugadi.'});
+    }
+    res.json({message: 'Akkauntlar arxivlandi', archived: result.modifiedCount});
+  } catch (error) {
+    console.error('Archive users error:', error);
+    res.status(500).json({error: 'Akkauntlarni arxivlab bo‘lmadi'});
+  }
+});
+
+// Arxivdan qaytarish (xato arxivlangan akkaunt uchun)
+router.put('/:id/restore', authenticateAdmin, async (req, res) => {
+  try {
+    if (!ID_RE.test(req.params.id)) return res.status(400).json({error: 'Invalid user ID'});
+    const user = await User.findOneAndUpdate({_id: req.params.id, role: 'student', archivedAt: {$ne: null}}, {$set: {archivedAt: null}});
+    if (!user) return res.status(404).json({error: 'Arxivlangan akkaunt topilmadi'});
+    res.json({message: 'Akkaunt arxivdan qaytarildi'});
+  } catch (error) {
+    console.error('Restore user error:', error);
+    res.status(500).json({error: 'Akkauntni qaytarib bo‘lmadi'});
+  }
+});
+
+// Arxivlangan akkauntlarni butunlay o'chirish. Natijalar o'quvchi nusxasi bilan qoladi.
+router.delete('/archived', authenticateAdmin, async (req, res) => {
+  try {
+    const users = await User.find({role: 'student', archivedAt: {$ne: null}})
+      .select('firstName lastName username className').lean();
+    if (!users.length) return res.json({message: 'Arxivda akkaunt yo‘q', deleted: 0});
+    await snapshotStudentsIntoSessions(users);
+    const ids = users.map(u => u._id);
+    await BlockLog.deleteMany({userId: {$in: ids}});
+    const result = await User.deleteMany({_id: {$in: ids}, role: 'student', archivedAt: {$ne: null}});
+    res.json({message: 'Arxivlangan akkauntlar o‘chirildi', deleted: result.deletedCount});
+  } catch (error) {
+    console.error('Purge archived error:', error);
+    res.status(500).json({error: 'Arxivni tozalab bo‘lmadi'});
   }
 });
 
@@ -428,11 +588,11 @@ router.get('/results', authenticateAdmin, async (req, res) => {
 
     let sessions = await TestSession.find({ status: 'completed' }).select('-draftAnswers -detailedResults -questionOrder -optionMappings -answers')
       .populate('userId',    'username firstName lastName className')
-      .populate('subjectId', 'name passingThreshold')
+      .populate('subjectId', 'name grades passingThreshold')
       .sort({ completedAt: -1 });
 
-    // Skip orphaned sessions (user was deleted)
-    sessions = sessions.filter(s => s.userId != null);
+    // O'chirilgan akkauntlar natijasi o'quvchi nusxasi bilan ko'rsatiladi
+    sessions = sessions.filter(s => sessionStudent(s) != null);
 
     let rows = sessions.map(s => {
       const thr    = s.subjectId?.passingThreshold;
@@ -441,8 +601,8 @@ router.get('/results', authenticateAdmin, async (req, res) => {
         : (s.score         || 0) >= (thr?.thresholdValue ?? 60);
       return {
         id:             s._id,
-        student:        s.userId,
-        subject:        s.subjectId?.name || s.subjectName || 'Arxiv',
+        student:        sessionStudent(s),
+        subject:        sessionSubjectName(s),
         examMonth:      getSessionMonth(s),
         examCycle:      s.examCycle || 1,
         score:          s.score,
@@ -475,10 +635,10 @@ router.get('/:id/history', authenticateAdmin, async (req, res) => {
     const { id } = req.params;
     
     const sessions = await TestSession.find({ userId: id }).select('-draftAnswers -detailedResults -questionOrder -optionMappings -answers')
-      .populate('subjectId', 'name')
+      .populate('subjectId', 'name grades')
       .sort({ completedAt: -1 });
 
-    res.json(sessions);
+    res.json(sessions.map(s => ({ ...s.toObject(), subjectName: sessionSubjectName(s) })));
   } catch (error) {
     console.error('Get user history error:', error);
     res.status(500).json({ error: 'Failed to fetch user history' });
@@ -533,8 +693,8 @@ router.get('/reports/:sessionId', authenticateAdmin, async (req, res) => {
     res.json({
       session: {
         id: session._id,
-        student: session.userId,
-        subject: subject?.name || session.subjectName || 'Arxiv',
+        student: sessionStudent(session),
+        subject: sessionSubjectName(session),
         score: session.score,
         passed: session.passed,
         totalQuestions: session.totalQuestions,

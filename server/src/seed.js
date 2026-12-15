@@ -191,6 +191,13 @@ async function seed() {
     );
     console.log('Kimyo subject created');
 
+    // Fanlarni Discipline ga bog'lash va demo talabalarga sinf testlarini biriktirish
+    await require('./utils/migrateGrades').migrateGrades();
+    for (const studentData of students) {
+      const tests = await Subject.find({ name: { $in: studentData.subjects } }).select('_id').lean();
+      await User.updateOne({ username: studentData.username }, { $set: { tests: tests.map(t => t._id) } });
+    }
+
     console.log('\n=== Seed completed successfully ===');
     console.log('\nKirish ma\'lumotlari:');
     console.log('Admin:   username=admin,        password=admin123');

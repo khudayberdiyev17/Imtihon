@@ -800,7 +800,8 @@ async function loadSubjects() {
     try {
         const [stacksRes, subjRes] = await Promise.all([
             apiFetch('/stacks'),
-            apiFetch('/subjects/admin')
+            apiFetch('/subjects/admin'),
+            loadDisciplines()
         ]);
         const stacks   = stacksRes.ok ? await stacksRes.json() : [];
         const subjects = await subjRes.json();
@@ -808,7 +809,7 @@ async function loadSubjects() {
         allSubjects = subjects;
 
         const countEl = document.getElementById('subjectsCount');
-        if (countEl) countEl.textContent = `${stacks.length} ta stack · ${subjects.length} ta fan`;
+        if (countEl) countEl.textContent = `${stacks.length} ta stack · ${allDisciplines.length} ta fan · ${subjects.length} ta sinf testi`;
 
         renderStacksList(stacks);
         renderSubjectsBank(subjects);
@@ -861,7 +862,7 @@ function renderStacksList(stacks) {
                         <div class="flex items-start justify-between gap-2">
                             <div class="min-w-0">
                                 <h4 class="font-bold text-sm text-[#2b2d33] truncate">${escHtml(s.name)}</h4>
-                                <p class="text-xs text-[#6b6b76] mt-0.5 line-clamp-1">${escHtml(s.description || 'Tavsif yo\'q')}</p>
+                                <span class="inline-block mt-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#e8edfd] text-[#2447d6]">${escHtml(s.gradeLabel || gradeLabelUi(s.grades))}</span>
                             </div>
                             <span class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-white border border-[#e7e7ea] text-[#6b6b76] flex-shrink-0">
                                 ${s.completedCount || 0} ta
@@ -883,7 +884,7 @@ function renderStacksList(stacks) {
                                 class="flex-1 text-xs font-semibold text-[#2447d6] bg-[#e8edfd] hover:bg-blue-100 py-1.5 rounded-[8px] transition flex items-center justify-center gap-1">
                                 <i class="fas fa-pen-to-square"></i>Tahrirlash
                             </button>
-                            <button type="button" onclick="removeSubjectFromStack('${stk._id}', '${s._id}', '${escHtml(s.name)}')" title="Stackdan olib tashlash"
+                            <button type="button" onclick="removeSubjectFromStack('${stk._id}', '${s._id}', '${escHtml(testDisplayNameUi(s))}')" title="Stackdan olib tashlash"
                                 class="px-2.5 text-xs font-semibold text-[#dc2626] bg-[#fef2f2] hover:bg-red-100 py-1.5 rounded-[8px] transition flex items-center justify-center">
                                 <i class="fas fa-xmark"></i>
                             </button>
@@ -891,7 +892,7 @@ function renderStacksList(stacks) {
                     </div>`).join('')}
                </div>`
             : `<div class="rounded-[12px] border border-dashed border-[#d4d4d8] bg-[#f7f7f8] p-6 text-center text-xs text-[#6b6b76]">
-                   Bu oylik stackda hali fanlar yo'q. «Yangi fan» yoki «Mavjud fan» tugmasi orqali qo'shing.
+                   Bu oylik stackda hali sinf testlari yo'q. «Yangi test» yoki «Mavjud test» tugmasi orqali qo'shing.
                </div>`;
 
         return `
@@ -909,7 +910,7 @@ function renderStacksList(stacks) {
                             <i class="fas fa-hourglass-end"></i>Tugash vaqti: ${escHtml(deadlineStr)}
                         </span>
                         <span>·</span>
-                        <span>${subjs.length} ta fan</span>
+                        <span>${subjs.length} ta sinf testi</span>
                         <span>·</span>
                         <span>${stk.completedCount || 0} ta topshirish</span>
                     </div>
@@ -917,11 +918,11 @@ function renderStacksList(stacks) {
                 <div class="flex flex-wrap items-center gap-2">
                     <button type="button" onclick="openSubjectModal('${stk._id}')"
                         class="text-xs font-semibold text-white bg-[#2447d6] hover:bg-[#1f3cb6] px-3 py-1.5 rounded-[8px] transition flex items-center gap-1.5">
-                        <i class="fas fa-plus text-[10px]"></i>Yangi fan
+                        <i class="fas fa-plus text-[10px]"></i>Yangi test
                     </button>
                     <button type="button" onclick="openStackSubjectsModal('${stk._id}')"
                         class="text-xs font-semibold text-[#2b2d33] bg-[#f4f4f5] hover:bg-[#e7e7ea] border border-[#d4d4d8] px-3 py-1.5 rounded-[8px] transition flex items-center gap-1.5">
-                        <i class="fas fa-list-check text-[10px]"></i>Mavjud fan
+                        <i class="fas fa-list-check text-[10px]"></i>Mavjud test
                     </button>
                     <button type="button" onclick="editStackModal('${stk._id}')"
                         class="text-xs font-semibold text-[#15803d] bg-[#ecfdf3] hover:bg-emerald-100 border border-emerald-200/70 px-3 py-1.5 rounded-[8px] transition flex items-center gap-1.5">
@@ -954,66 +955,140 @@ function renderSubjectsBank(subjects) {
     const container = document.getElementById('subjectsList');
     if (!container) return;
 
-    if (subjects.length === 0) {
-        container.innerHTML = `<div class="col-span-3 text-center py-12 text-slate-400">
-            <i class="fas fa-book text-3xl mb-2"></i><p class="text-sm">Hali fan qo'shilmagan</p>
+    if (!allDisciplines.length) {
+        container.innerHTML = `
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] p-10 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-[#e8edfd] text-[#2447d6] flex items-center justify-center mx-auto mb-3">
+                <i class="fas fa-book text-lg"></i>
+            </div>
+            <h3 class="font-bold text-[#2b2d33] text-base mb-1">Hali fan qo'shilmagan</h3>
+            <p class="text-xs text-[#6b6b76] max-w-md mx-auto mb-4">Fan yarating (masalan, Kiberxavfsizlik), so'ng uning ichiga har bir sinf uchun alohida test qo'shing.</p>
+            <button type="button" onclick="openDisciplineModal()"
+                class="bg-[#2447d6] hover:bg-[#1f3cb6] text-white px-4 py-2 rounded-[10px] text-sm font-semibold inline-flex items-center gap-2 transition">
+                <i class="fas fa-plus text-xs"></i>Fan yaratish
+            </button>
         </div>`;
         return;
     }
 
-    container.innerHTML = subjects.map(s => {
-        const stackTags = (s.stacks || []).slice(0, 3).map(st =>
-            `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium ${st.status === 'ended' ? 'bg-[#fef2f2] text-[#dc2626]' : 'bg-[#ecfdf3] text-[#15803d]'}">
-                ${escHtml(formatMonthLabel(st.month))}
-            </span>`
-        ).join('');
+    const byId = new Map(subjects.map(s => [String(s._id), s]));
+    const thresholdText = s => s.passingThreshold?.thresholdType === 'count'
+        ? `${s.passingThreshold.thresholdValue} ta to'g'ri`
+        : `${s.passingThreshold?.thresholdValue ?? 60}%`;
+
+    container.innerHTML = allDisciplines.map(d => {
+        const tests = (d.tests || []).map(t => byId.get(String(t._id))).filter(Boolean);
+        const covered = new Set(tests.flatMap(t => t.grades || []));
+        const missingGrades = GRADE_NUMBERS.filter(g => !covered.has(g));
+        const rows = tests.length ? tests.map(s => {
+            const stackTags = (s.stacks || []).slice(0, 2).map(st =>
+                `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium ${st.status === 'ended' ? 'bg-[#fef2f2] text-[#dc2626]' : 'bg-[#ecfdf3] text-[#15803d]'}">${escHtml(formatMonthLabel(st.month))}</span>`
+            ).join(' ');
+            return `
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 px-4 py-3 ${s.isActive === false ? 'opacity-60' : ''}">
+                <span class="w-28 flex-shrink-0 text-xs font-bold px-2.5 py-1 rounded-md bg-[#e8edfd] text-[#2447d6] text-center">${escHtml(s.gradeLabel || gradeLabelUi(s.grades))}</span>
+                <div class="flex flex-wrap items-center gap-3 text-xs text-[#6b6b76] flex-1">
+                    <span><i class="fas fa-question-circle text-[#a1a1aa] mr-1"></i>${(s.questions || []).length} savol</span>
+                    <span><i class="fas fa-clock text-[#a1a1aa] mr-1"></i>${s.totalTimeLimit} daq</span>
+                    <span class="text-[#15803d] font-medium"><i class="fas fa-check-circle text-emerald-500 mr-1"></i>${thresholdText(s)}</span>
+                    <span><i class="fas fa-users text-[#a1a1aa] mr-1"></i>${s.completedTotal || 0} ta topshirgan</span>
+                    ${stackTags}
+                </div>
+                <div class="flex gap-2 flex-shrink-0">
+                    <button onclick="editSubject('${s._id}')" class="text-xs font-semibold text-[#2447d6] bg-[#e8edfd] hover:bg-blue-100 px-3 py-1.5 rounded-[8px] transition">
+                        <i class="fas fa-pen-to-square mr-1"></i>Tahrirlash
+                    </button>
+                    <button onclick="deleteSubject('${s._id}', '${escHtml(testDisplayNameUi(s))}')" title="Testni o'chirish"
+                        class="text-xs font-semibold text-[#dc2626] bg-[#fef2f2] hover:bg-red-100 px-2.5 py-1.5 rounded-[8px] transition">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </div>`;
+        }).join('') : `<div class="px-4 py-5 text-center text-xs text-[#6b6b76]">Bu fanda hali sinf testi yo'q.</div>`;
 
         return `
-        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] p-5 flex flex-col gap-3 hover:border-[#d4d4d8] transition">
-            <div class="flex items-start justify-between gap-2">
+        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] overflow-hidden">
+            <div class="px-5 py-4 border-b border-[#e7e7ea] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="min-w-0">
-                    <h3 class="font-bold text-[#2b2d33] truncate">${escHtml(s.name)}</h3>
-                    <p class="text-[#6b6b76] text-xs mt-0.5 line-clamp-2">${escHtml(s.description || 'Tavsif yo\'q')}</p>
+                    <h3 class="font-bold text-base text-[#2b2d33]">${escHtml(d.name)}</h3>
+                    <p class="text-xs text-[#6b6b76] mt-0.5">
+                        ${tests.length} ta sinf testi${missingGrades.length && missingGrades.length < 11 ? ` · test yo'q: ${escHtml(gradeLabelUi(missingGrades))}` : ''}
+                    </p>
                 </div>
-                <span class="text-[11px] font-mono text-[#6b6b76] bg-[#f7f7f8] border border-[#e7e7ea] px-2 py-0.5 rounded-md flex-shrink-0">
-                    ${s.completedTotal || 0} ta
-                </span>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" onclick="openSubjectModal(null, '${d._id}')"
+                        class="text-xs font-semibold text-white bg-[#2447d6] hover:bg-[#1f3cb6] px-3 py-1.5 rounded-[8px] transition flex items-center gap-1.5">
+                        <i class="fas fa-plus text-[10px]"></i>Sinf testi
+                    </button>
+                    <button type="button" onclick="openDisciplineModal('${d._id}')" title="Fan nomini o'zgartirish"
+                        class="text-xs font-semibold text-[#2b2d33] bg-[#f4f4f5] hover:bg-[#e7e7ea] border border-[#d4d4d8] px-2.5 py-1.5 rounded-[8px] transition">
+                        <i class="fas fa-pen"></i>
+                    </button>
+                    ${tests.length ? '' : `
+                    <button type="button" onclick="deleteDiscipline('${d._id}', '${escHtml(d.name)}')" title="Fanni o'chirish"
+                        class="text-xs font-semibold text-[#dc2626] bg-[#fef2f2] hover:bg-red-100 border border-red-200/70 px-2.5 py-1.5 rounded-[8px] transition">
+                        <i class="fas fa-trash"></i>
+                    </button>`}
+                </div>
             </div>
-            ${stackTags ? `<div class="flex flex-wrap gap-1.5">${stackTags}</div>` : ''}
-            <div class="flex gap-3 text-xs text-[#6b6b76] mt-auto flex-wrap">
-                <span class="flex items-center gap-1">
-                    <i class="fas fa-clock text-[#a1a1aa]"></i>${s.totalTimeLimit} daqiqa
-                </span>
-                <span class="flex items-center gap-1">
-                    <i class="fas fa-question-circle text-[#a1a1aa]"></i>${(s.questions || []).length} savol
-                </span>
-                <span class="flex items-center gap-1 text-[#15803d] font-medium">
-                    <i class="fas fa-check-circle text-emerald-500"></i>${
-                        s.passingThreshold?.thresholdType === 'count'
-                            ? `${s.passingThreshold.thresholdValue} ta to'g'ri`
-                            : `${s.passingThreshold?.thresholdValue ?? 60}% dan yuqori`
-                    }
-                </span>
-            </div>
-            <div class="flex gap-2 pt-2 border-t border-[#e7e7ea]">
-                <button onclick="editSubject('${s._id}')"
-                    class="flex-1 text-xs font-semibold text-[#2447d6] bg-[#e8edfd] hover:bg-blue-100 py-1.5 rounded-[8px] transition flex items-center justify-center gap-1">
-                    <i class="fas fa-pen-to-square"></i>Tahrirlash
-                </button>
-                <button onclick="deleteSubject('${s._id}', '${escHtml(s.name)}')"
-                    class="flex-1 text-xs font-semibold text-[#dc2626] bg-[#fef2f2] hover:bg-red-100 py-1.5 rounded-[8px] transition flex items-center justify-center gap-1">
-                    <i class="fas fa-trash"></i>O'chirish
-                </button>
-            </div>
+            <div class="divide-y divide-[#e7e7ea]">${rows}</div>
         </div>`;
     }).join('');
 }
 
-function openSubjectModal(stackId = null) {
+// Sinf testi oynasida fan tanlovi va sinf darajalari
+function renderSubjectGradePicker(disciplineId = '', grades = [], lockDiscipline = false) {
+    const sel = document.getElementById('subjectDiscipline');
+    sel.innerHTML = `<option value="">— Fanni tanlang</option>` + allDisciplines.map(d =>
+        `<option value="${escHtml(d._id)}" ${String(d._id) === String(disciplineId) ? 'selected' : ''}>${escHtml(d.name)}</option>`).join('');
+    sel.disabled = lockDiscipline;
+    const chosen = new Set(grades || []);
+    document.getElementById('subjectGrades').innerHTML = GRADE_NUMBERS.map(g => `
+        <label class="grade-chip cursor-pointer select-none">
+            <input type="checkbox" name="subjectGrade" value="${g}" ${chosen.has(g) ? 'checked' : ''} class="peer sr-only">
+            <span class="inline-flex items-center justify-center w-10 h-9 rounded-lg border border-slate-300 text-sm font-semibold text-slate-600
+                peer-checked:bg-blue-600 peer-checked:border-blue-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 transition">${g}</span>
+        </label>`).join('');
+    updateGradeHint();
+}
+
+function updateGradeHint() {
+    const hint = document.getElementById('subjectGradeHint');
+    if (!hint) return;
+    const grades = readSubjectGrades();
+    const discipline = allDisciplines.find(d => d._id === document.getElementById('subjectDiscipline').value);
+    const currentId = document.getElementById('subjectId').value;
+    const taken = new Set((discipline?.tests || []).filter(t => t._id !== currentId).flatMap(t => t.grades));
+    const clash = grades.filter(g => taken.has(g));
+    if (clash.length) {
+        hint.className = 'text-xs mt-1.5 font-medium text-red-500';
+        hint.textContent = `Bu fanda ${gradeLabelUi(clash)} uchun test allaqachon bor.`;
+    } else {
+        hint.className = 'text-xs mt-1.5 font-medium text-slate-500';
+        hint.textContent = grades.length
+            ? `Test ${gradeLabelUi(grades)} o'quvchilari uchun.`
+            : 'Kamida bitta sinfni belgilang. Bir nechta sinf bitta testni ishlashi mumkin (masalan, 10-11).';
+    }
+}
+
+function readSubjectGrades() {
+    return Array.from(document.querySelectorAll('input[name="subjectGrade"]:checked')).map(el => Number(el.value));
+}
+
+async function openSubjectModal(stackId = null, disciplineId = null) {
+    if (!allDisciplines.length) {
+        try { await loadDisciplines(); } catch (_) {}
+    }
+    if (!allDisciplines.length) {
+        showToast('Avval fan yarating', 'warning');
+        openDisciplineModal();
+        return;
+    }
     document.getElementById('subjectForm').reset();
     document.getElementById('subjectId').value = '';
     document.getElementById('subjectStackId').value = stackId || '';
-    document.getElementById('subjectModalTitle').textContent = 'Fan qo\'shish';
+    document.getElementById('subjectModalTitle').textContent = 'Sinf testi qo\'shish';
+    renderSubjectGradePicker(disciplineId || '', [], Boolean(disciplineId));
     document.getElementById('questionsContainer').innerHTML = '';
 
     const banner = document.getElementById('subjectStackBanner');
@@ -1021,8 +1096,8 @@ function openSubjectModal(stackId = null) {
     if (stackId && banner && bannerText) {
         const stk = allStacks.find(x => x._id === stackId);
         bannerText.textContent = stk
-            ? `Bu fan «${formatMonthLabel(stk.month)}» oylik stackiga qo'shiladi`
-            : 'Bu fan tanlangan oylik stackga qo\'shiladi';
+            ? `Bu test «${formatMonthLabel(stk.month)}» oylik stackiga qo'shiladi`
+            : 'Bu test tanlangan oylik stackga qo\'shiladi';
         banner.classList.remove('hidden');
     } else if (banner) {
         banner.classList.add('hidden');
@@ -1395,11 +1470,21 @@ document.getElementById('subjectForm')?.addEventListener('submit', async (e) => 
     e.preventDefault();
     const subjectId      = document.getElementById('subjectId').value;
     const stackId        = document.getElementById('subjectStackId')?.value || '';
-    const name           = document.getElementById('subjectName').value;
+    const disciplineId   = document.getElementById('subjectDiscipline').value;
+    const grades         = readSubjectGrades();
     const description    = document.getElementById('subjectDescription').value;
     const timeLimit      = parseInt(document.getElementById('subjectTimeLimit').value);
     const thresholdType  = document.getElementById('subjectThresholdType')?.value  || 'percent';
     const thresholdValue = parseInt(document.getElementById('subjectThresholdValue')?.value) || 60;
+
+    if (!subjectId && !disciplineId) {
+        showToast('Fanni tanlang', 'warning');
+        return;
+    }
+    if (!grades.length) {
+        showToast('Test qaysi sinf(lar) uchunligini belgilang', 'warning');
+        return;
+    }
 
     const cards = document.querySelectorAll('#questionsContainer .question-card');
     const questions = [];
@@ -1450,7 +1535,8 @@ document.getElementById('subjectForm')?.addEventListener('submit', async (e) => 
         const url    = subjectId ? `/subjects/${subjectId}` : '/subjects';
         const method = subjectId ? 'PUT' : 'POST';
         const res    = await apiFetch(url, { method, body: JSON.stringify({
-            name, description, totalTimeLimit: timeLimit,
+            disciplineId: subjectId ? undefined : disciplineId, grades,
+            description, totalTimeLimit: timeLimit,
             stackId: !subjectId && stackId ? stackId : undefined,
             passingThreshold: { thresholdType, thresholdValue },
             questions
@@ -1462,7 +1548,7 @@ document.getElementById('subjectForm')?.addEventListener('submit', async (e) => 
         }
         closeSubjectModal();
         loadSubjects();
-        showToast(subjectId ? 'Fan yangilandi' : 'Fan qo\'shildi', 'success');
+        showToast(subjectId ? 'Sinf testi yangilandi' : 'Sinf testi qo\'shildi', 'success');
     } catch (err) {
         if (err.message !== 'Unauthorized') showToast(err.message, 'error');
     }
@@ -1470,7 +1556,7 @@ document.getElementById('subjectForm')?.addEventListener('submit', async (e) => 
 
 async function editSubject(id) {
     try {
-        const res      = await apiFetch('/subjects/admin');
+        const [res]    = await Promise.all([apiFetch('/subjects/admin'), loadDisciplines()]);
         const subjects = await res.json();
         allSubjects    = subjects;
         const s        = subjects.find(x => x._id === id);
@@ -1479,10 +1565,10 @@ async function editSubject(id) {
         document.getElementById('subjectId').value          = s._id;
         document.getElementById('subjectStackId').value     = '';
         document.getElementById('subjectStackBanner')?.classList.add('hidden');
-        document.getElementById('subjectName').value        = s.name;
+        renderSubjectGradePicker(s.disciplineId || '', s.grades || [], true);
         document.getElementById('subjectDescription').value = s.description || '';
         document.getElementById('subjectTimeLimit').value   = s.totalTimeLimit;
-        document.getElementById('subjectModalTitle').textContent = 'Fanni tahrirlash';
+        document.getElementById('subjectModalTitle').textContent = `${testDisplayNameUi(s)} — tahrirlash`;
 
         // Threshold
         const typeEl = document.getElementById('subjectThresholdType');
@@ -1502,16 +1588,41 @@ async function editSubject(id) {
 }
 
 async function deleteSubject(id, name) {
-    showConfirm(`"${name}" fanini o'chirishni xohlaysizmi?`, async () => {
+    showConfirm(`"${name}" testini o'chirishni xohlaysizmi? Savollar o'chadi, topshirilgan natijalar saqlanadi.`, async () => {
         try {
             const res = await apiFetch(`/subjects/${id}`, { method: 'DELETE' });
             if (!res.ok) throw new Error('O\'chirishda xato');
             loadSubjects();
-            showToast('Fan o\'chirildi', 'success');
+            showToast('Sinf testi o\'chirildi', 'success');
         } catch (err) {
             if (err.message !== 'Unauthorized') showToast(err.message, 'error');
         }
     });
+}
+
+// Stack oynalari uchun: fan bo'yicha guruhlangan sinf testlari ro'yxati
+function renderGroupedTestCheckboxes(subjects, inputName) {
+    const groups = new Map();
+    for (const s of subjects) {
+        if (!groups.has(s.name)) groups.set(s.name, []);
+        groups.get(s.name).push(s);
+    }
+    const minGrade = s => (s.grades || []).length ? s.grades[0] : 99;
+    return [...groups].sort(([a], [b]) => a.localeCompare(b, 'uz')).map(([name, items]) => `
+        <div class="px-3 py-2">
+            <label class="flex items-center gap-2 text-sm font-semibold text-[#2b2d33] cursor-pointer">
+                <input type="checkbox" class="w-4 h-4 rounded border-[#d4d4d8]" onchange="this.closest('div').querySelectorAll('input[name=${inputName}]').forEach(cb => cb.checked = this.checked)">
+                ${escHtml(name)}
+            </label>
+            <div class="flex flex-wrap gap-x-4 gap-y-1 mt-1.5 pl-6">
+                ${items.sort((a, b) => minGrade(a) - minGrade(b)).map(s => `
+                <label class="flex items-center gap-1.5 text-xs text-[#2b2d33] cursor-pointer">
+                    <input type="checkbox" name="${inputName}" value="${escHtml(s._id)}" class="w-3.5 h-3.5 rounded border-[#d4d4d8]">
+                    ${escHtml(s.gradeLabel || gradeLabelUi(s.grades))}
+                    <span class="text-[#a1a1aa]">(${(s.questions || []).length} savol)</span>
+                </label>`).join('')}
+            </div>
+        </div>`).join('');
 }
 
 // ── Monthly Stack Modals & Actions ───────────────────────
@@ -1537,12 +1648,7 @@ async function openStackModal() {
     if (wrap && list) {
         if (allSubjects.length) {
             wrap.classList.remove('hidden');
-            list.innerHTML = allSubjects.map(s => `
-                <label class="flex items-center gap-3 px-3 py-2 hover:bg-[#f7f7f8] cursor-pointer text-sm">
-                    <input type="checkbox" name="stackInitSubject" value="${escHtml(s._id)}" class="w-4 h-4 text-[#2447d6] rounded border-[#d4d4d8]">
-                    <span class="text-[#2b2d33] font-medium">${escHtml(s.name)}</span>
-                    <span class="ml-auto text-xs text-[#6b6b76]">${(s.questions || []).length} savol</span>
-                </label>`).join('');
+            list.innerHTML = renderGroupedTestCheckboxes(allSubjects, 'stackInitSubject');
         } else {
             wrap.classList.add('hidden');
             list.innerHTML = '';
@@ -1622,21 +1728,16 @@ async function openStackSubjectsModal(stackId) {
 
     document.getElementById('stackSubjectsTargetId').value = stk._id;
     document.getElementById('stackSubjectsTargetLabel').textContent =
-        `«${formatMonthLabel(stk.month)}» oylik stackiga qo'shish uchun fanlarni tanlang:`;
+        `«${formatMonthLabel(stk.month)}» oylik stackiga qo'shish uchun sinf testlarini tanlang (fan nomini belgilasangiz — barcha sinflari):`;
 
     const list = document.getElementById('stackAvailableSubjectsList');
     const saveBtn = document.getElementById('stackSubjectsSaveBtn');
     if (!available.length) {
-        list.innerHTML = '<div class="px-4 py-6 text-center text-xs text-[#6b6b76]">Barcha mavjud fanlar allaqachon bu stackga qo\'shilgan. «Yangi fan» tugmasi bilan yangisini yarating.</div>';
+        list.innerHTML = '<div class="px-4 py-6 text-center text-xs text-[#6b6b76]">Barcha sinf testlari allaqachon bu stackga qo\'shilgan. «Yangi test» tugmasi bilan yangisini yarating.</div>';
         if (saveBtn) saveBtn.disabled = true;
     } else {
         if (saveBtn) saveBtn.disabled = false;
-        list.innerHTML = available.map(s => `
-            <label class="flex items-center gap-3 px-3 py-2.5 hover:bg-[#f7f7f8] cursor-pointer text-sm">
-                <input type="checkbox" name="stackAddSubject" value="${escHtml(s._id)}" class="w-4 h-4 text-[#2447d6] rounded border-[#d4d4d8]">
-                <span class="text-[#2b2d33] font-medium">${escHtml(s.name)}</span>
-                <span class="ml-auto text-xs text-[#6b6b76]">${(s.questions || []).length} savol · ${s.totalTimeLimit} daq</span>
-            </label>`).join('');
+        list.innerHTML = renderGroupedTestCheckboxes(available, 'stackAddSubject');
     }
 
     document.getElementById('stackSubjectsModal').classList.remove('hidden');
@@ -1651,7 +1752,7 @@ document.getElementById('stackSubjectsForm')?.addEventListener('submit', async (
     const stackId = document.getElementById('stackSubjectsTargetId').value;
     const subjectIds = Array.from(document.querySelectorAll('input[name="stackAddSubject"]:checked')).map(el => el.value);
     if (!subjectIds.length) {
-        showToast('Kamida bitta fan tanlang', 'warning');
+        showToast('Kamida bitta sinf testini tanlang', 'warning');
         return;
     }
 
@@ -1666,7 +1767,7 @@ document.getElementById('stackSubjectsForm')?.addEventListener('submit', async (
         if (!res.ok) throw new Error(data.error || 'Qo\'shishda xato');
         closeStackSubjectsModal();
         loadSubjects();
-        showToast(`${subjectIds.length} ta fan stackga qo'shildi`, 'success');
+        showToast(`${subjectIds.length} ta sinf testi stackga qo'shildi`, 'success');
     } catch (err) {
         if (err.message !== 'Unauthorized') showToast(err.message, 'error');
     } finally {
@@ -1675,7 +1776,7 @@ document.getElementById('stackSubjectsForm')?.addEventListener('submit', async (
 });
 
 async function removeSubjectFromStack(stackId, subjectId, subjectName) {
-    showConfirm(`"${subjectName}" fanini ushbu oylik stackdan olib tashlaysizmi? (Oldingi natijalar saqlanib qoladi)`, async () => {
+    showConfirm(`"${subjectName}" testini ushbu oylik stackdan olib tashlaysizmi? (Oldingi natijalar saqlanib qoladi)`, async () => {
         try {
             const res = await apiFetch(`/stacks/${stackId}/subjects/${subjectId}`, { method: 'DELETE' });
             if (!res.ok) throw new Error('Olib tashlashda xato');
@@ -1720,9 +1821,12 @@ async function loadUsers() {
         <i class="fas fa-spinner fa-spin mr-2"></i>Yuklanmoqda...</td></tr>`;
 
     try {
-        const res = await apiFetch('/users');
+        const [res] = await Promise.all([
+            apiFetch(usersShowArchived ? '/users?archived=1' : '/users'),
+            loadDisciplines().catch(() => [])
+        ]);
         allUsers  = await res.json();
-        renderUsers(allUsers);
+        document.getElementById('userSearch').value ? filterUsers() : renderUsers(allUsers);
     } catch (err) {
         if (err.message !== 'Unauthorized') showToast('Foydalanuvchilarni yuklashda xato', 'error');
     }
@@ -1732,7 +1836,7 @@ const expandedUserClasses = new Set();
 function renderUsers(users) {
     const container = document.getElementById('usersTableBody');
     container.replaceChildren();
-    if (!users.length) {container.textContent = 'Foydalanuvchilar topilmadi';return;}
+    if (!users.length) {container.textContent = usersShowArchived ? 'Arxivda akkaunt yo‘q' : 'Foydalanuvchilar topilmadi';return;}
     const groups = new Map();
     for (const user of users) {
         const name = (user.className || '').trim() || 'Sinf belgilanmagan';
@@ -1764,7 +1868,7 @@ function renderUsers(users) {
 function renderUserRows(users) {
     return users.map(u => {
         const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ');
-        const subjects = (u.subjects || []).join(', ') || '—';
+        const subjects = userTestNames(u).join(', ') || '—';
         return `
         <tr class="hover:bg-slate-50 transition">
             <td class="px-5 py-3.5">
@@ -1777,13 +1881,15 @@ function renderUserRows(users) {
             </td>
             <td class="px-5 py-3.5 text-sm text-slate-600 hidden md:table-cell">${escHtml(subjects)}</td>
             <td class="px-5 py-3.5">
+                ${u.archivedAt ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
+                    <i class="fas fa-box-archive text-[10px]"></i>Arxiv</span>` : `
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold
                     ${u.status === 'active'
                         ? 'bg-emerald-100 text-emerald-700'
                         : 'bg-red-100 text-red-700'}">
                     <i class="fas ${u.status === 'active' ? 'fa-circle-check' : 'fa-ban'} text-[10px]"></i>
                     ${u.status === 'active' ? 'Faol' : 'Bloklangan'}
-                </span>
+                </span>`}
             </td>
             <td class="px-5 py-3.5 text-right">
                 <div class="flex items-center justify-end gap-2">
@@ -1791,6 +1897,9 @@ function renderUserRows(users) {
                         class="w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 flex items-center justify-center text-xs transition">
                         <i class="fas fa-clock-rotate-left"></i>
                     </button>
+                    ${u.archivedAt ? `<button onclick="restoreArchivedUser('${u._id}', '${escHtml(fullName || u.username)}')" title="Arxivdan qaytarish"
+                        class="w-7 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-600 flex items-center justify-center text-xs transition">
+                        <i class="fas fa-rotate-left"></i></button>` : ''}
                     <button onclick="editUser('${u._id}')" title="Tahrirlash"
                         class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs transition">
                         <i class="fas fa-pen"></i>
@@ -1816,41 +1925,30 @@ function renderUserRows(users) {
 function filterUsers() {
     const q = document.getElementById('userSearch').value.toLowerCase();
     renderUsers(allUsers.filter(u =>
-        `${u.firstName || ''} ${u.lastName || ''} ${u.username} ${u.className || ''} ${(u.subjects || []).join(' ')}`
+        `${u.firstName || ''} ${u.lastName || ''} ${u.username} ${u.className || ''} ${userTestNames(u).join(' ')}`
             .toLowerCase().includes(q)
     ));
 }
 
-// ── Subjects checkbox list in user modal ─────────────────
-async function populateSubjectsCheckboxes(selectedSubjects = []) {
+// ── "Fan -> sinf testi" tanlovi foydalanuvchi oynasida ───
+function userTestNames(u) {
+    const names = (u.tests || []).map(testNameById).filter(Boolean);
+    return names.length ? names : (u.subjects || []);
+}
+
+async function populateSubjectsCheckboxes(selectedTests = [], className = '') {
     const container = document.getElementById('subjectsCheckboxList');
     container.innerHTML = '<div class="px-3 py-3 text-sm text-slate-400">Yuklanmoqda...</div>';
-
     try {
-        const res      = await apiFetch('/subjects/admin');
-        const subjects = await res.json();
-
-        if (subjects.length === 0) {
-            container.innerHTML = '<div class="px-3 py-3 text-sm text-slate-400">Hali fan qo\'shilmagan</div>';
-            return;
-        }
-
-        container.innerHTML = subjects.map(s => `
-            <label class="flex items-center gap-3 px-3 py-2.5 hover:bg-blue-50 cursor-pointer transition select-none">
-                <input type="checkbox" name="subjectCheckbox" value="${escHtml(s.name)}"
-                    ${selectedSubjects.includes(s.name) ? 'checked' : ''}
-                    class="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500">
-                <span class="text-sm text-slate-700">${escHtml(s.name)}</span>
-            </label>
-        `).join('');
-    } catch {
+        await loadDisciplines();
+        renderTestMatrix(container, { selected: selectedTests, grade: gradeFromClassNameUi(className) });
+    } catch (err) {
         container.innerHTML = '<div class="px-3 py-3 text-sm text-red-400">Fanlar yuklanmadi</div>';
     }
 }
 
 function getCheckedSubjects() {
-    return Array.from(document.querySelectorAll('input[name="subjectCheckbox"]:checked'))
-        .map(cb => cb.value);
+    return readTestMatrix(document.getElementById('subjectsCheckboxList'));
 }
 
 // ── Auto-generate login / password ────────────────────────
@@ -1906,7 +2004,7 @@ async function editUser(id) {
     document.getElementById('userFormError').classList.add('hidden');
     document.getElementById('generatedPasswordHint').classList.add('hidden');
     document.getElementById('userModal').classList.remove('hidden');
-    await populateSubjectsCheckboxes(u.subjects || []);
+    await populateSubjectsCheckboxes(u.tests || [], u.className || '');
 }
 
 document.getElementById('userForm')?.addEventListener('submit', async (e) => {
@@ -1920,10 +2018,10 @@ document.getElementById('userForm')?.addEventListener('submit', async (e) => {
     saveBtn.textContent = 'Saqlanmoqda...';
 
     const username = document.getElementById('userUsername').value.trim();
-    const subjects = getCheckedSubjects();
+    const tests    = getCheckedSubjects();
     const pwd      = document.getElementById('userPassword').value;
 
-    const userData = { subjects, username };
+    const userData = { tests, username };
     if (pwd) userData.password = pwd;
 
     try {
@@ -2117,33 +2215,114 @@ async function loadReports() {
     }
 }
 
+const reportClassOf = r => (r.student?.className || '').trim() || 'Sinfsiz';
+
+// Filtrlar zanjir bo'lib ishlaydi: oy -> shu oydagi sinflar -> shu sinfdagi fanlar
 function populateReportFilterOptions(rows) {
     const monthEl   = document.getElementById('reportsMonthFilter');
     const classEl   = document.getElementById('reportsClassFilter');
     const subjectEl = document.getElementById('reportsSubjectFilter');
 
-    const months   = [...new Set(rows.map(r => r.examMonth).filter(Boolean))].sort((a, b) => b.localeCompare(a));
-    const classes  = [...new Set(rows.map(r => (r.student?.className || '').trim() || 'Sinfsiz'))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true }));
-    const subjects = [...new Set(rows.map(r => r.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz'));
-
+    const months = [...new Set(rows.map(r => r.examMonth).filter(Boolean))].sort((a, b) => b.localeCompare(a));
     if (monthEl) {
         const prev = monthEl.value || 'all';
         monthEl.innerHTML = '<option value="all">Barcha oylar</option>' +
             months.map(m => `<option value="${escHtml(m)}">${escHtml(formatMonthLabel(m))} (${escHtml(m)})</option>`).join('');
         monthEl.value = months.includes(prev) ? prev : 'all';
     }
+    const monthVal = monthEl?.value || 'all';
+    const inMonth  = rows.filter(r => monthVal === 'all' || r.examMonth === monthVal);
+
+    const classes = [...new Set(inMonth.map(reportClassOf))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true }));
     if (classEl) {
         const prev = classEl.value || 'all';
         classEl.innerHTML = '<option value="all">Barcha sinflar</option>' +
             classes.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
         classEl.value = classes.includes(prev) ? prev : 'all';
     }
+    const classVal = classEl?.value || 'all';
+    const inClass  = inMonth.filter(r => classVal === 'all' || reportClassOf(r) === classVal);
+
+    const subjects = [...new Set(inClass.map(r => r.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true }));
     if (subjectEl) {
         const prev = subjectEl.value || 'all';
         subjectEl.innerHTML = '<option value="all">Barcha fanlar</option>' +
-            subjects.map(s => `<option value="${escHtml(s)}">${escHtml(s)}</option>`).join('');
+            subjects.map(x => `<option value="${escHtml(x)}">${escHtml(x)}</option>`).join('');
         subjectEl.value = subjects.includes(prev) ? prev : 'all';
     }
+}
+
+// Tanlangan sinf uchun o'quvchi x fan jadvali
+function renderClassReportMatrix(className, monthVal, rows) {
+    const subjects = [...new Set(rows.map(r => r.subject || '—'))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true }));
+    const students = new Map();
+    for (const r of rows) {
+        const uid = String(r.student?._id || r.student?.id || '__unknown__');
+        if (!students.has(uid)) students.set(uid, { student: r.student || {}, bySubject: new Map() });
+        const subj = r.subject || '—';
+        // rows yangi natijadan eskisiga tartiblangan: birinchisi eng oxirgi urinish
+        if (!students.get(uid).bySubject.has(subj)) students.get(uid).bySubject.set(subj, r);
+    }
+    const list = [...students.values()].map(g => {
+        const results = [...g.bySubject.values()];
+        const avg = Math.round(results.reduce((a, r) => a + (r.score || 0), 0) / results.length);
+        const fullName = [g.student.lastName, g.student.firstName].filter(Boolean).join(' ') || g.student.username || '—';
+        return { ...g, fullName, avg, passed: results.filter(r => r.passed).length, count: results.length };
+    }).sort((a, b) => a.fullName.localeCompare(b.fullName, 'uz'));
+
+    const subjAvg = subjects.map(sj => {
+        const vals = list.map(g => g.bySubject.get(sj)).filter(Boolean);
+        return vals.length ? Math.round(vals.reduce((a, r) => a + (r.score || 0), 0) / vals.length) : null;
+    });
+    const cell = r => r
+        ? `<button type="button" data-sid="${escHtml(String(r.id || ''))}" onclick="viewSessionReport(this.dataset.sid)" title="${r.correctAnswers ?? 0}/${r.totalQuestions ?? 0} to'g'ri"
+              class="inline-flex min-w-[52px] justify-center px-2 py-0.5 rounded-full text-xs font-mono font-bold ${r.passed ? 'bg-[#ecfdf3] text-[#15803d]' : 'bg-[#fef2f2] text-[#dc2626]'} hover:ring-2 hover:ring-[#2447d6]/30">${r.score ?? 0}%</button>`
+        : '<span class="text-[#a1a1aa]">—</span>';
+    const monthText = monthVal === 'all' ? 'Barcha oylar' : formatMonthLabel(monthVal);
+
+    return `
+    <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-[#e7e7ea] flex items-center justify-between gap-3 flex-wrap">
+            <h3 class="font-bold text-sm text-[#2b2d33] flex items-center gap-2">
+                <i class="fas fa-table text-[#2447d6]"></i>${escHtml(className)} sinf hisoboti · ${escHtml(monthText)}
+            </h3>
+            <span class="text-xs text-[#6b6b76]">${list.length} nafar o'quvchi · ${subjects.length} ta fan · Ballni bosing — javoblar ochiladi</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full">
+                <thead>
+                    <tr class="bg-[#f7f7f8] border-b border-[#e7e7ea]">
+                        <th class="px-4 py-2.5 text-left text-[11px] font-semibold text-[#6b6b76] uppercase w-10">№</th>
+                        <th class="px-4 py-2.5 text-left text-[11px] font-semibold text-[#6b6b76] uppercase">O'quvchi</th>
+                        ${subjects.map(sj => `<th class="px-3 py-2.5 text-center text-[11px] font-semibold text-[#6b6b76] whitespace-nowrap">${escHtml(sj)}</th>`).join('')}
+                        <th class="px-3 py-2.5 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">O'rtacha</th>
+                        <th class="px-4 py-2.5 text-center text-[11px] font-semibold text-[#6b6b76] uppercase">O'tdi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-[#e7e7ea]">
+                    ${list.map((g, i) => `
+                    <tr class="hover:bg-[#f7f7f8]/70">
+                        <td class="px-4 py-2.5 text-xs font-mono text-[#6b6b76]">${i + 1}</td>
+                        <td class="px-4 py-2.5">
+                            <p class="text-sm font-semibold text-[#2b2d33]">${escHtml(g.fullName)}</p>
+                            <p class="text-[11px] font-mono text-[#6b6b76]">${escHtml(g.student.username || '')}</p>
+                        </td>
+                        ${subjects.map(sj => `<td class="px-3 py-2.5 text-center">${cell(g.bySubject.get(sj))}</td>`).join('')}
+                        <td class="px-3 py-2.5 text-center text-sm font-mono font-bold ${g.avg >= 60 ? 'text-[#15803d]' : 'text-[#dc2626]'}">${g.avg}%</td>
+                        <td class="px-4 py-2.5 text-center text-xs font-mono text-[#2b2d33]">${g.passed}/${g.count}</td>
+                    </tr>`).join('')}
+                </tbody>
+                <tfoot>
+                    <tr class="bg-[#f7f7f8] border-t border-[#e7e7ea]">
+                        <td></td>
+                        <td class="px-4 py-2.5 text-xs font-semibold text-[#2b2d33]">Fan bo'yicha o'rtacha</td>
+                        ${subjAvg.map(v => `<td class="px-3 py-2.5 text-center text-xs font-mono font-bold ${v == null ? 'text-[#a1a1aa]' : v >= 60 ? 'text-[#15803d]' : 'text-[#dc2626]'}">${v == null ? '—' : v + '%'}</td>`).join('')}
+                        <td colspan="2"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>`;
 }
 
 function clearReportsFilters() {
@@ -2161,6 +2340,7 @@ function clearReportsFilters() {
 function renderFilteredReports() {
     const container = document.getElementById('reportsList');
     if (!container) return;
+    populateReportFilterOptions(allReportRows);
 
     const monthVal   = document.getElementById('reportsMonthFilter')?.value || 'all';
     const classVal   = document.getElementById('reportsClassFilter')?.value || 'all';
@@ -2292,8 +2472,10 @@ function renderFilteredReports() {
         </div>
     </div>
 
+    ${classVal !== 'all' ? renderClassReportMatrix(classVal, monthVal, rows) : ''}
+
     <!-- Subject & Class side-by-side analytics -->
-    <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+    <div class="grid grid-cols-1 ${classVal === 'all' ? 'xl:grid-cols-2' : ''} gap-5">
         <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] overflow-hidden">
             <div class="px-5 py-3.5 border-b border-[#e7e7ea] flex items-center justify-between">
                 <h3 class="font-bold text-sm text-[#2b2d33] flex items-center gap-2">
@@ -2337,7 +2519,7 @@ function renderFilteredReports() {
             </div>
         </div>
 
-        <div class="bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] overflow-hidden">
+        <div class="${classVal !== "all" ? "hidden " : ""}bg-white rounded-[14px] border border-[#e7e7ea] shadow-[0_1px_2px_rgba(24,24,27,0.04)] overflow-hidden">
             <div class="px-5 py-3.5 border-b border-[#e7e7ea] flex items-center justify-between">
                 <h3 class="font-bold text-sm text-[#2b2d33] flex items-center gap-2">
                     <i class="fas fa-school text-[#2447d6]"></i>Sinflar bo'yicha tahlil

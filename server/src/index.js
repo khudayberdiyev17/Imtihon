@@ -51,6 +51,7 @@ app.get('/health', (req, res) => {
 // API routes
 app.use('/api/auth', authRoutes);
 app.use('/api/subjects', subjectRoutes);
+app.use('/api/disciplines', require('./routes/disciplines'));
 app.use('/api/stacks', stackRoutes);
 app.use('/api/test', testRoutes);
 app.use('/api/users', userRoutes);
@@ -173,6 +174,7 @@ app.locals.wsServer = wsServer; // test.js dan broadcast qilish uchun
 async function startServer() {
   try {
     await mongoose.connect(MONGODB_URI, {maxPoolSize: 10, minPoolSize: 0});
+    await require('./utils/migrateGrades').migrateGrades();
     await testRoutes.restoreSessions();
     console.log('Connected to MongoDB');
 

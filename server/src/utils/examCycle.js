@@ -119,13 +119,40 @@ function sortByScoreDesc(a, b) {
 }
 
 /**
+ * Natija egasi: populate qilingan userId yoki akkaunt o'chirilgan bo'lsa
+ * sessiyadagi o'quvchi nusxasi (studentSnapshot). Topilmasa null.
+ */
+function sessionStudent(s) {
+  if (s?.userId && typeof s.userId === 'object' && (s.userId.username !== undefined || s.userId.className !== undefined)) return s.userId;
+  const snap = s?.studentSnapshot;
+  if (snap && snap.username) {
+    return { _id: `archived:${snap.username}`, firstName: snap.firstName, lastName: snap.lastName, username: snap.username, className: snap.className, archived: true };
+  }
+  return s?.userId || null;
+}
+
+/**
+ * Natija uchun fan nomi: sinf testi bo'lsa "Fan · 7-sinf".
+ */
+function sessionSubjectName(s) {
+  const subj = s?.subjectId;
+  if (subj && typeof subj === 'object' && subj.name) {
+    const grades = subj.grades || [];
+    if (!grades.length) return subj.name;
+    const { gradeLabel } = require('./grades');
+    return `${subj.name} · ${gradeLabel(grades)}`;
+  }
+  return s?.subjectName || 'Arxiv';
+}
+
+/**
  * Aggregate completed sessions into monthly stacks, class/student rankings, and nominations.
  */
 function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], stacks = [], totalStudents = 0, blockedCount = 0 } = {}) {
   const monthBuckets = new Map();
 
   for (const s of sessions) {
-    if (!s?.userId) continue;
+    if (!sessionStudent(s)) continue;
     const month = getSessionMonth(s);
     if (!month) continue;
     if (!monthBuckets.has(month)) monthBuckets.set(month, []);
@@ -145,11 +172,11 @@ function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], sta
       if (passed) passedCount++;
       totalScore += score;
 
-      const user = s.userId;
+      const user = sessionStudent(s);
       const uid = String(user._id || user.id || user);
       const cls = (user.className || '').trim() || 'Sinfsiz';
       const studentName = [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username || 'Noma\'lum';
-      const subjectName = s.subjectId?.name || s.subjectName || 'Arxiv';
+      const subjectName = sessionSubjectName(s);
 
       if (!classMap.has(cls)) {
         classMap.set(cls, { className: cls, sessionsCount: 0, passedCount: 0, totalScore: 0, studentIds: new Set() });
@@ -289,7 +316,7 @@ function buildMonthlyStats(sessions, { selectedMonth = 'all', subjects = [], sta
     : null;
 
   const isFilteredMonth = selectedMonth && selectedMonth !== 'all' && monthBuckets.has(selectedMonth);
-  const activeSessions = isFilteredMonth ? monthBuckets.get(selectedMonth) : sessions.filter(s => s?.userId);
+  const activeSessions = isFilteredMonth ? monthBuckets.get(selectedMonth) : sessions.filter(s => sessionStudent(s));
   const scopeSummary = summarizeBucket(isFilteredMonth ? selectedMonth : 'all', activeSessions);
 
   // Stack status overview (preferred) with fallback to subject status
@@ -377,5 +404,7 @@ module.exports = {
   getStackStatus,
   getSubjectExamStatus,
   getSessionMonth,
-  buildMonthlyStats
+  buildMonthlyStats,
+  sessionStudent,
+  sessionSubjectName
 };

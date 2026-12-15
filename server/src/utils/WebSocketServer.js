@@ -84,8 +84,8 @@ class WebSocketServer {
     ws.authenticating = true;
     let decoded;
     try { decoded = jwt.verify(message.token, JWT_SECRET); } catch (_) { return ws.close(1008, 'Invalid token'); }
-    const user = await User.findById(decoded.userId).select('role status').lean();
-    if (!user || user.status === 'blocked' || user.role !== decoded.role) return ws.close(1008, 'Access denied');
+    const user = await User.findById(decoded.userId).select('role status archivedAt').lean();
+    if (!user || user.status === 'blocked' || user.archivedAt || user.role !== decoded.role) return ws.close(1008, 'Access denied');
     const userId = String(user._id), role = user.role;
     ws.expiresAt = decoded.exp * 1000;
 

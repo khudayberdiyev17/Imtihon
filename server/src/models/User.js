@@ -5,7 +5,9 @@ const userSchema = new mongoose.Schema({
   lastName: { type: String, default: '' },
   className: { type: String, default: '' },
   classLocked: { type: Boolean, default: false },
-  subjects: { type: [String], default: [] },
+  subjects: { type: [String], default: [] }, // eski: fan nomlari (migratsiyadan oldingi)
+  tests: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Subject' }], // biriktirilgan sinf testlari
+  archivedAt: { type: Date, default: null }, // oy yakunida arxivlangan kartochka akkaunti
   username: { type: String, required: true, unique: true },
   password: { type: String, required: true },
   role: { type: String, enum: ['student', 'admin'], default: 'student' },
@@ -17,6 +19,8 @@ const userSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
 });
+
+userSchema.index({ role: 1, archivedAt: 1, className: 1 });
 
 userSchema.pre('save', function(next) {
   this.updatedAt = Date.now();

@@ -38,8 +38,8 @@
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9px; }
     </style>
-<link rel="stylesheet" href="export.css?v=20261204">
-<link rel="stylesheet" href="admin-clean.css?v=20261204">
+<link rel="stylesheet" href="export.css?v=20261215c">
+<link rel="stylesheet" href="admin-clean.css?v=20261215c">
 </head>
 <body class="bg-slate-100 min-h-screen font-sans text-slate-800">
 
@@ -369,7 +369,7 @@
                         </button>
                         <button type="button" id="tab-btn-subjects" onclick="setSubjectsTab('subjects')"
                             class="px-3.5 py-1.5 rounded-[8px] text-xs font-semibold transition text-[#6b6b76] hover:text-[#2b2d33]">
-                            <i class="fas fa-book mr-1.5"></i>Barcha fanlar
+                            <i class="fas fa-book mr-1.5"></i>Fanlar va sinf testlari
                         </button>
                     </div>
                     <span class="text-xs text-[#6b6b76] ml-2" id="subjectsCount"></span>
@@ -379,9 +379,13 @@
                         class="bg-[#2447d6] hover:bg-[#1f3cb6] text-white px-4 py-2 rounded-[10px] text-sm font-semibold flex items-center gap-2 transition">
                         <i class="fas fa-layer-group text-xs"></i>Oylik stack
                     </button>
-                    <button type="button" onclick="openSubjectModal()"
+                    <button type="button" onclick="openDisciplineModal()"
                         class="bg-white hover:bg-[#f4f4f5] text-[#2b2d33] border border-[#d4d4d8] px-4 py-2 rounded-[10px] text-sm font-semibold flex items-center gap-2 transition">
                         <i class="fas fa-plus text-xs"></i>Fan qo'shish
+                    </button>
+                    <button type="button" onclick="openSubjectModal()"
+                        class="bg-white hover:bg-[#f4f4f5] text-[#2b2d33] border border-[#d4d4d8] px-4 py-2 rounded-[10px] text-sm font-semibold flex items-center gap-2 transition">
+                        <i class="fas fa-file-circle-plus text-xs"></i>Sinf testi
                     </button>
                 </div>
             </div>
@@ -392,7 +396,7 @@
             </div>
 
             <!-- All Subjects Bank container -->
-            <div id="subjectsList" class="hidden grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div id="subjectsList" class="hidden space-y-4">
                 <div class="skeleton h-36 w-full rounded-2xl"></div>
                 <div class="skeleton h-36 w-full rounded-2xl"></div>
                 <div class="skeleton h-36 w-full rounded-2xl"></div>
@@ -408,11 +412,32 @@
                         oninput="filterUsers()"
                         class="w-full pl-9 pr-4 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
-                <button onclick="openClassAccounts()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">Sinf uchun ID yaratish</button>
-                <button onclick="openUserModal()"
-                    class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition">
-                    <i class="fas fa-plus"></i>Talaba qo'shish
-                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <div id="active-user-actions" class="flex flex-wrap items-center gap-2">
+                        <button onclick="openClassAccounts()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">Sinf uchun ID yaratish</button>
+                        <button onclick="openClassTestsModal()" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-4 py-2 rounded-xl text-sm font-semibold">
+                            <i class="fas fa-list-check mr-1.5"></i>Sinf testlari
+                        </button>
+                        <button onclick="openUserModal()"
+                            class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition">
+                            <i class="fas fa-plus"></i>Talaba qo'shish
+                        </button>
+                        <button onclick="archiveMonthAccounts()" title="Barcha faol kartochkalarni arxivga o'tkazish"
+                            class="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 px-4 py-2 rounded-xl text-sm font-semibold">
+                            <i class="fas fa-calendar-check mr-1.5"></i>Oyni yakunlash
+                        </button>
+                    </div>
+                    <div id="archived-actions" class="hidden">
+                        <button onclick="purgeArchivedAccounts()"
+                            class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 px-4 py-2 rounded-xl text-sm font-semibold">
+                            <i class="fas fa-trash mr-1.5"></i>Arxivni tozalash
+                        </button>
+                    </div>
+                    <button id="btn-toggle-archived" onclick="toggleArchivedUsers()"
+                        class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-4 py-2 rounded-xl text-sm font-semibold">
+                        <i class="fas fa-box-archive mr-1.5"></i>Arxiv
+                    </button>
+                </div>
             </div>
             <div id="usersTableBody" class="space-y-3"></div>
         </section>
@@ -569,7 +594,7 @@
           <div class="export-controls"><label>Oy<select id="export-month"><option value="*">Barcha oylar</option></select></label><label>Sinf<select id="export-class"><option value="*">Barcha sinflar</option></select></label><button id="export-refresh" type="button">Yangilash</button></div>
           <div class="export-subject-heading"><strong>Fanlar</strong><label><input id="export-all" type="checkbox" checked> Barcha fanlar</label></div>
           <div id="export-subjects" class="export-subjects"></div>
-          <div class="export-actions"><span class="export-format">PDF · Sinflar bo‘yicha</span><button id="export-download" type="button" disabled>PDF yuklab olish</button></div>
+          <div class="export-actions"><span class="export-format">PDF · Oy va sinf bo‘yicha</span><button id="export-download" type="button" disabled>PDF yuklab olish</button></div>
           <p id="export-message" role="status" aria-live="polite"></p></div>
           <div class="export-card"><div class="export-preview-title"><h3>Jadval ko‘rinishi</h3><span>Bo‘sh — topshirmagan</span></div><div id="export-preview" class="export-table-wrap"></div></div>
         </section>
@@ -648,7 +673,7 @@
 <div id="subjectModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col shadow-2xl">
         <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-            <h2 id="subjectModalTitle" class="text-lg font-bold text-slate-800">Fan qo'shish</h2>
+            <h2 id="subjectModalTitle" class="text-lg font-bold text-slate-800">Sinf testi qo'shish</h2>
             <button onclick="closeSubjectModal()" class="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500">
                 <i class="fas fa-times"></i>
             </button>
@@ -663,9 +688,14 @@
                 </div>
                 <div class="grid grid-cols-2 gap-4 mb-4">
                     <div class="col-span-2">
-                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Fan nomi *</label>
-                        <input type="text" id="subjectName" required placeholder="Fan nomi"
-                            class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <label for="subjectDiscipline" class="block text-sm font-semibold text-slate-700 mb-1.5">Fan *</label>
+                        <select id="subjectDiscipline" onchange="updateGradeHint()"
+                            class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-500"></select>
+                    </div>
+                    <div class="col-span-2">
+                        <p class="block text-sm font-semibold text-slate-700 mb-1.5">Qaysi sinf(lar) uchun *</p>
+                        <div id="subjectGrades" class="flex flex-wrap gap-1.5" onchange="updateGradeHint()"></div>
+                        <p id="subjectGradeHint" class="text-xs mt-1.5 font-medium text-slate-500"></p>
                     </div>
                     <div class="col-span-2">
                         <label class="block text-sm font-semibold text-slate-700 mb-1.5">Tavsif</label>
@@ -775,9 +805,9 @@
 
                 <!-- Subjects multi-select -->
                 <div class="mb-1">
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Fanlar</label>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Fan va sinf testi</label>
                     <div id="subjectsCheckboxList"
-                        class="border border-slate-300 rounded-lg max-h-44 overflow-y-auto divide-y divide-slate-100 bg-white">
+                        class="border border-slate-300 rounded-lg max-h-64 overflow-y-auto divide-y divide-slate-100 bg-white">
                         <div class="px-3 py-3 text-sm text-slate-400">Yuklanmoqda...</div>
                     </div>
 
@@ -889,9 +919,10 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
-<script src="app.js?v=20261204"></script>
-<script src="export-model.js?v=20261204"></script>
-<script src="export.js?v=20261204"></script>
-<script src="class-accounts.js?v=20261204"></script>
+<script src="grades.js?v=20261215c"></script>
+<script src="app.js?v=20261215c"></script>
+<script src="export-model.js?v=20261215c"></script>
+<script src="export.js?v=20261215c"></script>
+<script src="class-accounts.js?v=20261215c"></script>
 </body>
 </html>

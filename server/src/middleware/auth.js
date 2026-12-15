@@ -32,6 +32,13 @@ const authenticateStudent = async (req, res, next) => {
       });
     }
 
+    if (user.archivedAt) {
+      return res.status(403).json({
+        error: 'Account archived',
+        message: 'Bu kartochka muddati tugagan. Yangi kartochka oling.'
+      });
+    }
+
     if (user.role !== decoded.role || user.status === 'blocked') return res.status(403).json({error: 'Access denied'});
     req.user = user;
     req.userId = user._id;
